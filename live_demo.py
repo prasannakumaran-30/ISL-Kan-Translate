@@ -1,4 +1,4 @@
-﻿"""
+"""
 live_demo.py - YOU lock the sign, then add it.
 
 While you sign, the prediction may flicker (EAT, WATER, DRINK ...).
@@ -26,11 +26,11 @@ import numpy as np
 
 from config import (CAMERA_INDEX, CLIP_SECONDS, DEFAULT_LANGUAGE, GROUPS, LANGUAGES,
                     MAX_GLOSSES, NONE_LABEL, OUTPUT_HTML, PREDICT_EVERY, group_paths)
-from features import frame_features, make_hands, open_camera, sequence_to_vector
+from features import frame_features, make_hands, make_pose, model_frame_dim, open_camera, sequence_to_vector
 from gemini_sentence import gloss_text, make_sentence
 
 # ---- display settings (change here) ----
-HOLD_SECONDS = 0.6    # a shown sign stays at least this long, so you have time to press L
+HOLD_SECONDS = 0.6    # a shown sign stays at least this long, so you have time to press ENTER
 RECENT_COUNT = 3      # how many recent signs are listed for keys 1/2/3
 
 mp_draw = mp.solutions.drawing_utils
@@ -109,6 +109,7 @@ def main():
         print("Could not open the webcam. Try --camera 1")
         return
     hands = make_hands()
+    pose = make_pose() if any(m and model_frame_dim(m[0]) > 84 for m in models.values()) else None
     pool = ThreadPoolExecutor(max_workers=1)      # Gemini runs in the background
 
     mode = modes[0]
@@ -168,7 +169,7 @@ def main():
         frame_count += 1
 
         # 1) features; keep the last CLIP_SECONDS of this mode
-        vec, results, hand_found = frame_features(hands, frame)
+        vec, results, hand_found = frame_features(hands, frame, pose)
         window.append((now, vec, hand_found))
         while now - window[0][0] > CLIP_SECONDS[mode]:
             window.popleft()
@@ -188,7 +189,7 @@ def main():
         if frame_count % PREDICT_EVERY == 0:
             model, labels = models[mode]
             if any(found for _, _, found in window):
-                x = sequence_to_vector([v for _, v, _ in window]).reshape(1, -1)
+                x = sequence_to_vector([v for _, v, _ in window], model_frame_dim(model)).reshape(1, -1)
                 probs = model.predict_proba(x)[0]
                 pred = labels[int(np.argmax(probs))]
             else:

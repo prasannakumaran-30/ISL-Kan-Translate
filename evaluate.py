@@ -39,7 +39,7 @@ from config import BASE_DIR, CONF_THRESHOLD, GROUPS, SEQ_LEN, group_paths
 RESULTS_DIR = os.path.join(BASE_DIR, "results")
 N_TREES = 200            # same as train.py
 JOINTS = 21
-FRAME_DIM = 84           # left hand 21 x (x, y), then right hand 21 x (x, y)
+SHAPE_DIM = 84           # left hand 21 x (x, y), then right hand 21 x (x, y); then 4 hand-position values (if used)
 JOINT_NAMES = [
     "Wrist", "Thumb base", "Thumb lower", "Thumb upper", "Thumb tip",
     "Index knuckle", "Index lower", "Index upper", "Index tip",
@@ -64,6 +64,8 @@ def evaluate(group):
         print(f"[skip] {group}: every sign needs at least 2 clips")
         return None
     order = [c for c in GROUPS[group] if c in classes]          # vocabulary order, "none" last
+    frame_dim = X.shape[1] // SEQ_LEN
+    has_place = frame_dim > SHAPE_DIM
     print(f"\n=== {group}: {len(X)} clips, {len(order)} signs ===")
 
     # 1) hold-out test, identical to train.py
@@ -96,11 +98,26 @@ def evaluate(group):
         folds.append(round(float(accuracy_score(y[te], m.predict(X[te]))), 4))
     print(f"{k}-fold CV {np.mean(folds):.3f} +/- {np.std(folds):.3f}")
 
+    # 2b) what the hand-position features add: same CV with hand shape only
+    ablation = None
+    if has_place:
+        shape_cols = np.concatenate([np.arange(f * frame_dim, f * frame_dim + SHAPE_DIM) for f in range(SEQ_LEN)])
+        Xs = X[:, shape_cols]
+        shape_folds = []
+        for tr, te in StratifiedKFold(n_splits=k, shuffle=True, random_state=42).split(Xs, y):
+            m = new_model().fit(Xs[tr], y[tr])
+            shape_folds.append(float(accuracy_score(y[te], m.predict(Xs[te]))))
+        ablation = {"shape_only_cv": round(float(np.mean(shape_folds)), 4),
+                    "shape_and_place_cv": round(float(np.mean(folds)), 4)}
+        print(f"hand shape only {np.mean(shape_folds):.3f}  ->  with hand position {np.mean(folds):.3f}")
+
     # 4) feature importance: (frames, hand, joint, xy)
-    imp = model.feature_importances_.reshape(SEQ_LEN, 2, JOINTS, 2)
+    full = model.feature_importances_.reshape(SEQ_LEN, frame_dim)
+    imp = full[:, :SHAPE_DIM].reshape(SEQ_LEN, 2, JOINTS, 2)
     per_joint = imp.sum(axis=(0, 3))                  # (hand, joint)
-    per_frame = imp.sum(axis=(1, 2, 3))               # (frame,)
+    per_frame = full.sum(axis=1)                      # (frame,)
     per_hand = per_joint.sum(axis=1)
+    place_share = float(full[:, SHAPE_DIM:].sum()) if has_place else 0.0
 
     # 5) confidence threshold (what automatic acceptance would do)
     passed = conf >= CONF_THRESHOLD
@@ -112,6 +129,7 @@ def evaluate(group):
 
     # 6) speed: one sign at a time, like the live demo
     one = X_te[:1]
+    model.n_jobs = 1                                   # the live app predicts on one core
     model.predict_proba(one)                           # warm-up
     reps = 50
     t0 = time.perf_counter()
@@ -126,11 +144,13 @@ def evaluate(group):
         "dataset": {"clips": int(len(X)), "signs": len(order),
                     "missing": [c for c in GROUPS[group] if c not in classes],
                     "train_clips": int(len(X_tr)), "test_clips": int(len(X_te)),
-                    "frames_per_clip": SEQ_LEN, "features": int(X.shape[1])},
+                    "frames_per_clip": SEQ_LEN, "features": int(X.shape[1]),
+                    "values_per_frame": int(frame_dim), "hand_position": bool(has_place)},
         "model": {"type": "Random Forest", "trees": N_TREES, "train_seconds": round(train_seconds, 2),
                   "ms_per_prediction": round(ms, 2)},
         "holdout": {"accuracy": round(float(acc), 4), "macro_f1": round(float(macro_f1), 4)},
         "cv": {"folds": folds, "mean": round(float(np.mean(folds)), 4), "std": round(float(np.std(folds)), 4)},
+        "ablation": ablation,
         "per_class": per_class,
         "labels": order,
         "confusion": cm.tolist(),
@@ -142,6 +162,7 @@ def evaluate(group):
                        "left": [round(float(v), 5) for v in per_joint[0]],
                        "right": [round(float(v), 5) for v in per_joint[1]],
                        "hands": {"left": round(float(per_hand[0]), 4), "right": round(float(per_hand[1]), 4)},
+                       "position": round(place_share, 4),
                        "frames": [round(float(v), 5) for v in per_frame]},
     }
     os.makedirs(RESULTS_DIR, exist_ok=True)

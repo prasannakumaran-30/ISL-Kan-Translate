@@ -33,7 +33,7 @@ from flask import Flask, Response, abort, jsonify, request, send_file, send_from
 from config import (BASE_DIR, CAMERA_INDEX, CLIP_SECONDS, GROUPS, LANGUAGES, MAX_GLOSSES,
                     NONE_LABEL, PREDICT_EVERY, group_paths)
 import features
-from features import frame_features, make_hands, sequence_to_vector
+from features import frame_features, make_hands, make_pose, model_frame_dim, sequence_to_vector
 from gemini_sentence import gloss_text, make_sentence
 
 HOLD_SECONDS = 0.6      # a shown sign stays at least this long, so you can react
@@ -130,6 +130,8 @@ class Engine:
             return
         self.camera_ok = True
         hands = make_hands()
+        # body (nose + shoulders) only if a trained model uses hand-position features
+        pose = make_pose() if any(m and model_frame_dim(m[0]) > 84 for m in self.models.values()) else None
         face = None
         if self.use_face:
             try:
@@ -145,7 +147,7 @@ class Engine:
                 continue
             now = time.time()
             n += 1
-            vec, results, found = frame_features(hands, frame)
+            vec, results, found = frame_features(hands, frame, pose)
             if face is not None and n % 2 == 0:      # face mesh every 2nd frame (saves CPU)
                 fr = face.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
                 face_pts = ([[round(l.x, 4), round(l.y, 4), round(l.z, 4)] for l in fr.multi_face_landmarks[0].landmark]
@@ -177,7 +179,7 @@ class Engine:
     def _predict(self, now):
         model, labels = self.models[self.mode]
         if any(f for _, _, f in self.window):
-            x = sequence_to_vector([v for _, v, _ in self.window]).reshape(1, -1)
+            x = sequence_to_vector([v for _, v, _ in self.window], model_frame_dim(model)).reshape(1, -1)
             pred = labels[int(np.argmax(model.predict_proba(x)[0]))]
         else:
             pred = NONE_LABEL
