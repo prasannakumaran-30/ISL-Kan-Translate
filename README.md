@@ -15,12 +15,15 @@ sentence and translates it → Kannada text + speech.
 
 ## Results
 
-Measured with `evaluate.py` on clips recorded by the team (single signer):
+Measured with `evaluate.py` on clips recorded by the team (single signer), 5-fold cross-validation:
 
-| Model | Signs | Hold-out accuracy | 5-fold cross-validation |
+| Model | Signs | Accuracy | Signed with the other hand* |
 |---|---|---|---|
-| Words | 23 words + none | 98.0% | 96.1% ± 2.5 |
-| Letters & numbers | A–Z, 0–9 + none | 95.2% | 92.4% ± 1.9 |
+| Words | 23 words + none | 97.3% | 96.9% |
+| Letters & numbers | A–Z, 0–9 + none | 94.3% | 94.0% |
+
+\* Simulated by mirroring the test clips. The models are trained on every clip plus its mirror
+image, so signers who use the other dominant hand are recognised too.
 
 The full dashboard (per-sign scores, confusion matrix, what the model looks at) is at
 `http://127.0.0.1:5000/results` while the app runs.
@@ -34,6 +37,7 @@ The full dashboard (per-sign scores, confusion matrix, what the model looks at) 
   Kannada never comes back in another script
 - **Spoken Kannada** output (gTTS)
 - Live **3D view** of the tracked hands and face (three.js)
+- Hand **position relative to the face and shoulders**, and mirror-image training so either hand works
 - Product website, results dashboard and the research paper, all served by the app
 
 ## Setup (Windows, Python 3.10 or 3.11)

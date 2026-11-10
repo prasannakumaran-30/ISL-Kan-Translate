@@ -28,6 +28,7 @@ PLACE_DIM = 4                   # 4 values: both palms relative to the body
 FRAME_DIM = SHAPE_DIM + PLACE_DIM
 
 USE_BODY = True                 # False -> hand shape only (the original 84-value features)
+MIRROR_AUGMENT = True           # also train on mirrored copies of every clip (signers who use the other hand)
 
 mp_hands = mp.solutions.hands
 mp_pose = mp.solutions.pose
@@ -162,3 +163,29 @@ def model_frame_dim(model):
     """How many values per frame a trained model expects (84 = old shape-only, 88 = with body)."""
     n = getattr(model, "n_features_in_", SEQ_LEN * FRAME_DIM)
     return n // SEQ_LEN
+
+
+def mirror_clips(X):
+    """
+    Mirror clips left-right, as if the sign were made with the other dominant hand:
+    the two hand slots swap places and every x value changes sign (y is unchanged).
+    Works on a batch of flat clip vectors with 84 or 88 values per frame.
+    """
+    X = np.asarray(X, dtype=np.float32)
+    frame_dim = X.shape[1] // SEQ_LEN
+    F = X.reshape(len(X), SEQ_LEN, frame_dim).copy()
+    shape = F[:, :, :SHAPE_DIM].reshape(len(X), SEQ_LEN, 2, 21, 2)[:, :, ::-1].copy()
+    shape[..., 0] *= -1
+    F[:, :, :SHAPE_DIM] = shape.reshape(len(X), SEQ_LEN, SHAPE_DIM)
+    if frame_dim > SHAPE_DIM:
+        place = F[:, :, SHAPE_DIM:SHAPE_DIM + PLACE_DIM].reshape(len(X), SEQ_LEN, 2, 2)[:, :, ::-1].copy()
+        place[..., 0] *= -1
+        F[:, :, SHAPE_DIM:SHAPE_DIM + PLACE_DIM] = place.reshape(len(X), SEQ_LEN, PLACE_DIM)
+    return F.reshape(len(X), -1)
+
+
+def augment(X, y):
+    """Training data plus its mirrored copies (if MIRROR_AUGMENT), same labels."""
+    if not MIRROR_AUGMENT:
+        return X, y
+    return np.concatenate([X, mirror_clips(X)]), np.concatenate([y, y])

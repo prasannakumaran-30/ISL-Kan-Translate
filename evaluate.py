@@ -35,6 +35,7 @@ from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precisio
 from sklearn.model_selection import StratifiedKFold, train_test_split
 
 from config import BASE_DIR, CONF_THRESHOLD, GROUPS, SEQ_LEN, group_paths
+from features import MIRROR_AUGMENT, augment, mirror_clips
 
 RESULTS_DIR = os.path.join(BASE_DIR, "results")
 N_TREES = 200            # same as train.py
@@ -72,7 +73,7 @@ def evaluate(group):
     X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.2, stratify=y, random_state=42)
     model = new_model()
     t0 = time.perf_counter()
-    model.fit(X_tr, y_tr)
+    model.fit(*augment(X_tr, y_tr))                    # same training as train.py
     train_seconds = time.perf_counter() - t0
     proba = model.predict_proba(X_te)
     pred = model.classes_[proba.argmax(1)]
@@ -91,12 +92,24 @@ def evaluate(group):
     mistakes.sort(key=lambda m: -m["count"])
 
     # 2) 5-fold cross-validation
+    #    plus 2c) left-handed signers: each test fold is also mirrored, and a model trained
+    #    WITHOUT mirrored copies is compared with one trained WITH them
     k = int(min(5, counts.min()))
-    folds = []
+    folds, acc_mirror = [], {"right_plain": [], "left_plain": [], "right_aug": [], "left_aug": []}
     for tr, te in StratifiedKFold(n_splits=k, shuffle=True, random_state=42).split(X, y):
-        m = new_model().fit(X[tr], y[tr])
-        folds.append(round(float(accuracy_score(y[te], m.predict(X[te]))), 4))
+        Xm = mirror_clips(X[te])
+        plain = new_model().fit(X[tr], y[tr])
+        aug = new_model().fit(np.concatenate([X[tr], mirror_clips(X[tr])]), np.concatenate([y[tr], y[tr]]))
+        acc_mirror["right_plain"].append(accuracy_score(y[te], plain.predict(X[te])))
+        acc_mirror["left_plain"].append(accuracy_score(y[te], plain.predict(Xm)))
+        acc_mirror["right_aug"].append(accuracy_score(y[te], aug.predict(X[te])))
+        acc_mirror["left_aug"].append(accuracy_score(y[te], aug.predict(Xm)))
+        used = acc_mirror["right_aug"] if MIRROR_AUGMENT else acc_mirror["right_plain"]
+        folds.append(round(float(used[-1]), 4))
     print(f"{k}-fold CV {np.mean(folds):.3f} +/- {np.std(folds):.3f}")
+    mirror = {"augment_used": MIRROR_AUGMENT, **{key: round(float(np.mean(v)), 4) for key, v in acc_mirror.items()}}
+    print(f"other hand (mirrored) signing: {mirror['left_plain']:.3f} without mirrored training data, "
+          f"{mirror['left_aug']:.3f} with it  (same hand: {mirror['right_plain']:.3f} -> {mirror['right_aug']:.3f})")
 
     # 2b) what the hand-position features add: same CV with hand shape only
     ablation = None
@@ -105,7 +118,7 @@ def evaluate(group):
         Xs = X[:, shape_cols]
         shape_folds = []
         for tr, te in StratifiedKFold(n_splits=k, shuffle=True, random_state=42).split(Xs, y):
-            m = new_model().fit(Xs[tr], y[tr])
+            m = new_model().fit(*augment(Xs[tr], y[tr]))
             shape_folds.append(float(accuracy_score(y[te], m.predict(Xs[te]))))
         ablation = {"shape_only_cv": round(float(np.mean(shape_folds)), 4),
                     "shape_and_place_cv": round(float(np.mean(folds)), 4)}
@@ -151,6 +164,7 @@ def evaluate(group):
         "holdout": {"accuracy": round(float(acc), 4), "macro_f1": round(float(macro_f1), 4)},
         "cv": {"folds": folds, "mean": round(float(np.mean(folds)), 4), "std": round(float(np.std(folds)), 4)},
         "ablation": ablation,
+        "mirror": mirror,
         "per_class": per_class,
         "labels": order,
         "confusion": cm.tolist(),

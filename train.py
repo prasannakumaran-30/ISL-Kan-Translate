@@ -16,6 +16,7 @@ from sklearn.metrics import accuracy_score, classification_report
 from sklearn.model_selection import train_test_split
 
 from config import GROUPS, group_paths
+from features import MIRROR_AUGMENT, augment
 
 
 def main():
@@ -41,14 +42,16 @@ def main():
     # 1) Evaluate on clips the model has never seen
     X_tr, X_te, y_tr, y_te = train_test_split(
         X, y, test_size=0.2, stratify=y, random_state=42)
+    if MIRROR_AUGMENT:
+        print("Training on every clip plus its mirror image, so signing with the other hand is recognised too.")
     model = RandomForestClassifier(n_estimators=200, random_state=42, n_jobs=-1)
-    model.fit(X_tr, y_tr)
+    model.fit(*augment(X_tr, y_tr))
     pred = model.predict(X_te)
     print(f"\nTest accuracy: {accuracy_score(y_te, pred):.3f}\n")
     print(classification_report(y_te, pred, zero_division=0))
 
     # 2) Final model for the demo uses all clips
-    model.fit(X, y)
+    model.fit(*augment(X, y))
     joblib.dump(model, paths["model"])
     with open(paths["labels"], "w", encoding="utf-8") as f:
         json.dump([str(c) for c in model.classes_], f)   # column order of predict_proba

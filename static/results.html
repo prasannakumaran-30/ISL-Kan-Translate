@@ -92,6 +92,15 @@ svg text{font-family:var(--ui)}
 .toplist{margin:14px 0 0;padding:0;list-style:none;font-size:14px}
 .toplist li{display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)}
 .toplist li span{color:var(--soft);font-variant-numeric:tabular-nums}
+.mrow{display:grid;grid-template-columns:240px 1fr;gap:18px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.mrow:first-child{border-top:0}
+.mn{font-weight:700}
+.mbars{display:grid;gap:6px}
+.mb{display:grid;grid-template-columns:1fr 64px;gap:10px;align-items:center}
+.mb .t{height:12px;background:var(--grid);border-radius:4px;overflow:hidden;display:block}
+.mb .t i{display:block;height:100%;border-radius:0 4px 4px 0}
+.mb b{font-variant-numeric:tabular-nums;text-align:right}
+@media (max-width:980px){.mrow{grid-template-columns:1fr;gap:6px}}
 .place{margin-top:16px;padding-top:6px;border-top:1px solid var(--line);font-size:14px;color:var(--soft)}
 .place b{color:var(--ivory)}
 .place p{margin:8px 0 0}
@@ -240,12 +249,28 @@ function render(){
       <div id="thr"></div>
     </section>
 
+    ${R.mirror?`<section class="card c12">
+      <h2>Signing with the other hand</h2>
+      <p class="sub">All clips were signed with the same dominant hand. To estimate how a signer using the other hand would do, each test clip is mirrored (hands swapped, left and right flipped) and classified. This is a simulation, not a real signer. Cross-validation accuracy:</p>
+      <div class="legend"><span><i style="background:var(--s2)"></i>Trained on recorded clips only</span><span><i style="background:var(--s1)"></i>Trained on clips plus their mirror images${R.mirror.augment_used?" (used by the app)":""}</span></div>
+      <div class="mir" id="mir"></div>
+    </section>`:""}
+
     <section class="card c12">
       <details><summary>All numbers as a table</summary><div id="table" style="margin-top:14px;overflow:auto"></div></details>
     </section>
   </div>
   <p class="foot">Numbers come from <code style="display:inline;padding:2px 6px;margin:0">evaluate.py</code> on clips recorded by the team. Hold-out uses the same 80/20 split as train.py. Run <code style="display:inline;padding:2px 6px;margin:0">python evaluate.py</code> again after recording new clips to update this page.</p>`;
-  drawBars(R); drawCM(R); drawMix(R); drawHands(R); drawFrames(R); drawFolds(R); drawThr(R); drawTable(R);
+  drawMirror(R); drawBars(R); drawCM(R); drawMix(R); drawHands(R); drawFrames(R); drawFolds(R); drawThr(R); drawTable(R);
+}
+
+function drawMirror(R){
+  const M=R.mirror, el=$("#mir"); if(!M||!el) return;
+  const rows=[["Same hand as recorded",M.right_plain,M.right_aug],["Other hand (mirrored)",M.left_plain,M.left_aug]];
+  el.innerHTML=rows.map(([n,a,b])=>`<div class="mrow"><span class="mn">${n}</span><div class="mbars">
+    <div class="mb" data-t="${esc(n)}: trained on recorded clips only" data-v="${a}"><span class="t"><i style="width:${a*100}%;background:#2F9DB3"></i></span><b>${pct(a)}</b></div>
+    <div class="mb" data-t="${esc(n)}: trained with mirror images" data-v="${b}"><span class="t"><i style="width:${b*100}%;background:#C5861F"></i></span><b>${pct(b)}</b></div></div></div>`).join("");
+  el.querySelectorAll(".mb").forEach(m=>hover(m,()=>`<b>${m.dataset.t}</b>${pct(+m.dataset.v)} correct`));
 }
 
 function drawBars(R){

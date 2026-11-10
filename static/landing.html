@@ -347,11 +347,12 @@ footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
     <div class="head rv"><h2>Tech specs</h2><p><a href="/results" style="color:var(--turmeric);text-decoration:none;font-weight:700">See the full results: per-sign scores, confusion matrix and more →</a></p></div>
     <dl class="specs rv">
       <div class="row"><dt>Recognition accuracy</dt><dd><div class="split">
-        <div><span class="big" id="accWords">98.0%</span><span class="note" id="noteWords">Words model, on held-out clips · 96.1% averaged over 5-fold cross-validation</span></div>
-        <div><span class="big" id="accSpell">95.2%</span><span class="note" id="noteSpell">Letters &amp; numbers model, on held-out clips · 92.4% averaged over 5-fold cross-validation</span></div>
+        <div><span class="big" id="accWords">97.3%</span><span class="note" id="noteWords">Words model, averaged over 5-fold cross-validation · 96.1% on one held-out split</span></div>
+        <div><span class="big" id="accSpell">94.3%</span><span class="note" id="noteSpell">Letters &amp; numbers model, averaged over 5-fold cross-validation · 93.7% on one held-out split</span></div>
       </div></dd></div>
       <div class="row"><dt>Vocabulary</dt><dd><span class="big" id="vocab">23 words · 36 characters</span><span class="note">A–Z and 0–9 for fingerspelling. New signs can be recorded and trained in minutes.</span></dd></div>
       <div class="row"><dt>Hand tracking</dt><dd><span class="big">2 hands × 21 landmarks</span><span class="note">MediaPipe Hands. Each frame becomes 84 numbers, measured from the wrist and scaled to hand size.</span></dd></div>
+      <div class="row"><dt>Either hand</dt><dd><span class="big" id="mirrorBig">96.9% · 94.0%</span><span class="note">Words · letters &amp; numbers, when signed with the other hand (simulated by mirroring test clips). Trained on every clip plus its mirror image.</span></dd></div>
       <div class="row"><dt>Sign model</dt><dd><span class="big">Random Forest, 200 trees</span><span class="note">Every sign is resampled to 30 frames: a 2,520-number fingerprint of the movement.</span></dd></div>
       <div class="row"><dt>Sentence engine</dt><dd><span class="big">Google Gemini</span><span class="note">Gloss to natural sentence, with a script check, automatic retry and a local cache so repeated sentences work offline.</span></dd></div>
       <div class="row"><dt>Output languages</dt><dd><span class="big">ಕನ್ನಡ · हिन्दी · தமிழ் · తెలుగు · Français</span><span class="note">Plus spoken Kannada audio.</span></dd></div>
@@ -560,8 +561,9 @@ addEventListener('scroll',()=>nav.classList.toggle('solid',scrollY>40),{passive:
 fetch('/results/data').then(r=>r.json()).then(d=>{
   const pc=v=>(v*100).toFixed(1)+'%', set=(id,t)=>{const e=document.getElementById(id);if(e)e.textContent=t};
   const words=g=>d[g]?d[g].per_class.filter(c=>c.label!=='none').length:null;
-  if(d.words){set('accWords',pc(d.words.holdout.accuracy));set('noteWords',`Words model, on held-out clips · ${pc(d.words.cv.mean)} averaged over ${d.words.cv.folds.length}-fold cross-validation`);set('nWords',words('words'))}
-  if(d.spell){set('accSpell',pc(d.spell.holdout.accuracy));set('noteSpell',`Letters & numbers model, on held-out clips · ${pc(d.spell.cv.mean)} averaged over ${d.spell.cv.folds.length}-fold cross-validation`)}
+  if(d.words){set('accWords',pc(d.words.cv.mean));set('noteWords',`Words model, averaged over ${d.words.cv.folds.length}-fold cross-validation · ${pc(d.words.holdout.accuracy)} on one held-out split`);set('nWords',words('words'))}
+  if(d.spell){set('accSpell',pc(d.spell.cv.mean));set('noteSpell',`Letters & numbers model, averaged over ${d.spell.cv.folds.length}-fold cross-validation · ${pc(d.spell.holdout.accuracy)} on one held-out split`)}
+  if(d.words&&d.words.mirror&&d.spell&&d.spell.mirror) set('mirrorBig',`${pc(d.words.mirror.left_aug)} · ${pc(d.spell.mirror.left_aug)}`);
   if(d.words||d.spell) set('vocab',`${words('words')??23} words · ${words('spell')??36} characters`);
 }).catch(()=>{});
 // hide the paper button if the PDF isn't bundled
