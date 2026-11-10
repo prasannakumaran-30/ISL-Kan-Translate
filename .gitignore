@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+env/
+
+# Secrets (the Gemini key is read from the GEMINI_API_KEY environment variable;
+# never put it in a file that gets committed)
+.env
+*.key
+
+# Recorded videos: large, and they show the signer's face
+data/
+
+# Extracted features (rebuild with: python extract_keypoints.py words / spell)
+X_*.npy
+y_*.npy
+
+# Generated at runtime
+tts_cache/
+sentence_cache.json
+output.html
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ISL-Kan Translate</title>
+<meta name="description" content="Real-time Indian Sign Language to Kannada translation, on an ordinary laptop webcam.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Baloo+Tamma+2:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --night:#0F2A33; --peacock:#153A45; --line:#24515D; --soft:#8DB9BB;
+  --ivory:#F4ECDC; --paper:#FBF6EC; --ink:#122A31; --ink-soft:#4E6A70;
+  --turmeric:#E9A93A; --kumkum:#B83A4B; --coral:#E0707C;
+  --ui:"Atkinson Hyperlegible",system-ui,sans-serif;
+  --display:"Baloo Tamma 2","Nirmala UI",sans-serif;
+  --w:1180px;
+}
+*{box-sizing:border-box}
+html{background:var(--night);scroll-behavior:smooth}
+body{margin:0;color:var(--ivory);font:400 17px/1.6 var(--ui);background:var(--night);overflow-x:hidden}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--turmeric);outline-offset:3px}
+.wrap{max-width:var(--w);margin:0 auto;padding:0 28px}
+h1,h2,h3{font-family:var(--display);font-weight:800;margin:0;line-height:1.02;letter-spacing:-.5px}
+.kn{font-family:var(--display);font-weight:700}
+
+/* ---------- nav ---------- */
+nav{position:fixed;inset:0 0 auto 0;z-index:20;transition:background .3s,border-color .3s;border-bottom:1px solid transparent}
+nav.solid{background:rgba(15,42,51,.94);border-color:var(--line)}
+nav .wrap{display:flex;align-items:center;gap:28px;height:58px}
+.brand{display:flex;align-items:baseline;gap:8px;text-decoration:none;margin-right:auto}
+.brand b{font:800 22px/1 var(--display)}
+.brand span{font:600 16px/1 var(--display);color:var(--turmeric)}
+nav .links{display:flex;gap:24px;font-size:14px}
+nav .links a{text-decoration:none;color:var(--soft)}
+nav .links a:hover{color:var(--ivory)}
+.btn{display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:9px 18px;font:700 14px var(--ui);text-decoration:none;border:0;cursor:pointer}
+.btn.primary{background:var(--turmeric);color:var(--night)}
+.btn.primary:hover{background:#F2BA55}
+.btn.ghost{color:var(--ivory);box-shadow:inset 0 0 0 1.5px rgba(244,236,220,.45)}
+.btn.ghost:hover{box-shadow:inset 0 0 0 1.5px var(--ivory)}
+.btn.big{padding:15px 28px;font-size:17px}
+
+/* ---------- hero ---------- */
+.hero{position:relative;min-height:100vh;display:grid;grid-template-columns:1fr 1fr;align-items:center;max-width:var(--w);margin:0 auto;padding:90px 28px 40px;gap:20px}
+.hero h1{font-size:clamp(46px,6.6vw,92px)}
+.hero h1 em{font-style:normal;color:var(--turmeric)}
+.hero .lede{font-size:clamp(18px,1.6vw,22px);color:var(--soft);max-width:30ch;margin:22px 0 32px}
+.hero .ctas{display:flex;gap:14px;flex-wrap:wrap}
+.hand-stage{position:relative;height:min(78vh,640px)}
+#hero3d{position:absolute;inset:0;width:100%;height:100%}
+.reading{position:absolute;left:50%;bottom:-2%;transform:translateX(-50%);display:flex;align-items:baseline;gap:14px;white-space:nowrap}
+.reading .en{font:600 15px var(--ui);color:var(--soft)}
+.reading .kn{font-size:44px;color:var(--ivory);transition:opacity .3s}
+.scroll-cue{position:absolute;left:28px;bottom:26px;font-size:13px;color:var(--soft)}
+.scroll-cue::after{content:"";display:inline-block;width:1px;height:26px;background:var(--soft);margin-left:10px;vertical-align:middle;animation:cue 1.8s ease-in-out infinite;transform-origin:top}
+@keyframes cue{0%{transform:scaleY(0)}50%{transform:scaleY(1)}100%{transform:scaleY(0);transform-origin:bottom}}
+
+/* ---------- reveal ---------- */
+.rv{opacity:0;transform:translateY(34px);transition:opacity .9s cubic-bezier(.2,.7,.2,1),transform .9s cubic-bezier(.2,.7,.2,1)}
+.rv.in{opacity:1;transform:none}
+.rv.d1{transition-delay:.12s}.rv.d2{transition-delay:.24s}.rv.d3{transition-delay:.36s}
+
+/* ---------- problem (light section) ---------- */
+.light{background:var(--paper);color:var(--ink)}
+.problem{padding:150px 0 140px}
+.problem .intro{font:700 clamp(30px,3.8vw,52px)/1.12 var(--display);max-width:22ch}
+.problem .intro span{color:var(--ink-soft)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:40px;margin-top:90px;border-top:1.5px solid var(--ink)}
+.stat{padding-top:26px}
+.stat .num{font:800 clamp(56px,7vw,104px)/1 var(--display);letter-spacing:-2px}
+.stat .num small{font-size:.42em;letter-spacing:0;margin-left:4px}
+.stat.hot .num{color:var(--kumkum)}
+.stat p{margin:12px 0 0;color:var(--ink-soft);max-width:28ch}
+.cite{margin-top:56px;font-size:13px;color:var(--ink-soft)}
+.cite a{color:var(--ink-soft)}
+.cite sup{font-size:10px}
+
+/* ---------- how it works (pinned) ---------- */
+.how{position:relative;height:620vh}
+.how .pin{position:sticky;top:0;height:100vh;display:grid;grid-template-columns:minmax(280px,.8fr) 1.2fr;align-items:center;max-width:var(--w);margin:0 auto;padding:70px 28px 30px;gap:40px}
+.how h2{font-size:clamp(36px,4.2vw,58px);margin-bottom:34px}
+.steps{list-style:none;margin:0;padding:0;counter-reset:s}
+.steps li{counter-increment:s;padding:14px 0 14px 46px;position:relative;color:rgba(141,185,187,.55);transition:color .4s;border-top:1px solid var(--line)}
+.steps li::before{content:attr(data-n);position:absolute;left:0;top:14px;width:28px;height:28px;border-radius:50%;border:1.5px solid currentColor;display:grid;place-items:center;font:700 13px var(--ui)}
+.steps li b{display:block;font:700 19px/1.3 var(--ui)}
+.steps li span{display:block;font-size:15px;max-height:0;overflow:hidden;transition:max-height .5s,opacity .5s;opacity:0}
+.steps li.on{color:var(--ivory)}
+.steps li.on::before{background:var(--turmeric);border-color:var(--turmeric);color:var(--night)}
+.steps li.on span{max-height:80px;opacity:1;color:var(--soft)}
+.screen{position:relative;aspect-ratio:4/3;border-radius:30px;background:radial-gradient(90% 80% at 50% 40%,#1B4A56,#0E2830);border:1px solid var(--line);overflow:hidden}
+#howCanvas{position:absolute;inset:0;width:100%;height:100%}
+.layer{position:absolute;inset:0;display:grid;place-items:center;opacity:0;transform:translateY(16px) scale(.98);transition:opacity .55s,transform .55s;pointer-events:none;text-align:center;padding:30px}
+.layer.on{opacity:1;transform:none}
+.corner{position:absolute;width:34px;height:34px;border:3px solid rgba(244,236,220,.6)}
+.corner.tl{left:22px;top:22px;border-right:0;border-bottom:0;border-radius:10px 0 0 0}
+.corner.tr{right:22px;top:22px;border-left:0;border-bottom:0;border-radius:0 10px 0 0}
+.corner.bl{left:22px;bottom:22px;border-right:0;border-top:0;border-radius:0 0 0 10px}
+.corner.br{right:22px;bottom:22px;border-left:0;border-top:0;border-radius:0 0 10px 0}
+.rec{position:absolute;left:66px;top:26px;font-size:13px;color:var(--ivory);display:flex;align-items:center;gap:8px}
+.rec i{width:9px;height:9px;border-radius:50%;background:var(--kumkum);animation:blink 1.2s infinite}
+@keyframes blink{50%{opacity:.25}}
+.tag{position:absolute;right:26px;top:24px;font-size:13px;color:var(--soft)}
+.chip{display:inline-block;padding:14px 30px;border-radius:18px;background:var(--turmeric);color:var(--night);font:800 54px/1 var(--display)}
+.conf{width:min(320px,70%);margin:22px auto 0;height:8px;border-radius:8px;background:rgba(244,236,220,.12);overflow:hidden}
+.conf i{display:block;height:100%;width:0;background:var(--turmeric);transition:width 1s .2s}
+.layer.on .conf i{width:91%}
+.small{font-size:14px;color:var(--soft);margin-top:12px}
+.gloss{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.gloss span{padding:10px 18px;border-radius:12px;border:1.5px solid rgba(244,236,220,.4);font:700 30px/1 var(--display)}
+.gloss span.new{border-color:var(--turmeric);color:var(--turmeric)}
+.sentence{font:700 clamp(28px,3.4vw,46px)/1.2 var(--display);max-width:16ch}
+.knbig{font:800 clamp(38px,4.8vw,66px)/1.25 var(--display);color:var(--ivory)}
+.speak{margin-top:20px;display:inline-flex;align-items:center;gap:10px;color:var(--turmeric);font-weight:700}
+.bars{display:inline-flex;gap:3px;align-items:center;height:18px}
+.bars i{width:3px;background:var(--turmeric);border-radius:2px;animation:eq 1s ease-in-out infinite}
+.bars i:nth-child(2){animation-delay:.15s}.bars i:nth-child(3){animation-delay:.3s}.bars i:nth-child(4){animation-delay:.45s}
+@keyframes eq{0%,100%{height:4px}50%{height:18px}}
+.progress{position:absolute;left:0;bottom:0;height:3px;background:var(--turmeric);width:0}
+
+/* ---------- features ---------- */
+section.block{padding:140px 0}
+.head{max-width:760px;margin-bottom:70px}
+.head h2{font-size:clamp(38px,4.6vw,64px)}
+.head p{font-size:20px;color:var(--soft);margin:18px 0 0}
+.light .head p{color:var(--ink-soft)}
+.feat{display:grid;grid-template-columns:repeat(3,1fr);gap:0}
+.feat article{padding:34px 34px 38px 0;border-top:1px solid var(--line)}
+.feat article:not(:nth-child(3n+1)){padding-left:34px;border-left:1px solid var(--line)}
+.feat .glyph{font:800 40px/1 var(--display);color:var(--turmeric);margin-bottom:18px;height:44px;display:flex;align-items:center}
+.feat h3{font:700 22px/1.25 var(--ui);letter-spacing:0;margin-bottom:8px}
+.feat p{margin:0;color:var(--soft);font-size:16px}
+.thumbs{display:flex;gap:10px;font-size:30px}
+
+/* gesture strip */
+.gstrip{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:80px}
+.gcard{border-radius:24px;background:var(--peacock);border:1px solid var(--line);padding:30px;display:flex;gap:20px;align-items:center}
+.gcard .e{font-size:46px;line-height:1}
+.gcard b{display:block;font:700 19px var(--ui)}
+.gcard span{color:var(--soft);font-size:15px}
+
+/* ---------- applications (light) ---------- */
+.apps{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+.app{background:#fff;border-radius:26px;padding:34px 30px 30px;border:1px solid #E8DECB;min-height:250px;display:flex;flex-direction:column}
+.app .where{font:800 30px/1.1 var(--display);margin-bottom:10px}
+.app p{margin:0;color:var(--ink-soft);font-size:16px}
+.app .say{margin-top:auto;padding-top:22px;font:700 22px/1.3 var(--display);color:var(--kumkum)}
+.app .say small{display:block;font:400 13px var(--ui);color:var(--ink-soft)}
+
+/* ---------- specs ---------- */
+.specs{border-top:1.5px solid var(--ivory)}
+.specs .row{display:grid;grid-template-columns:240px 1fr;gap:30px;padding:26px 0;border-bottom:1px solid var(--line)}
+.specs dt{font:700 17px var(--ui);color:var(--soft)}
+.specs dd{margin:0}
+.specs dd .big{font:800 34px/1.1 var(--display);display:block}
+.specs dd .note{color:var(--soft);font-size:15px}
+.specs dd ul{margin:6px 0 0;padding-left:18px;color:var(--ivory)}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:30px}
+
+/* ---------- team ---------- */
+.team{display:grid;grid-template-columns:repeat(3,1fr);gap:0;border-top:1.5px solid var(--ink)}
+.person{padding:30px 30px 30px 0}
+.person:not(:first-child){padding-left:30px;border-left:1px solid #DCCFB8}
+.avatar{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;font:800 26px var(--display);background:var(--night);color:var(--turmeric);margin-bottom:18px}
+.person h3{font-size:26px}
+.person p{margin:4px 0 0;color:var(--ink-soft)}
+.paper{margin-top:70px;display:flex;align-items:center;gap:30px;flex-wrap:wrap;padding:34px;border-radius:26px;background:var(--night);color:var(--ivory)}
+.paper .doc{width:74px;height:96px;border-radius:6px;background:var(--ivory);position:relative;flex:none}
+.paper .doc::before{content:"";position:absolute;left:12px;right:12px;top:16px;height:50px;background:repeating-linear-gradient(#9DB3B5 0 3px,transparent 3px 9px)}
+.paper div.t{flex:1;min-width:240px}
+.paper b{font:700 21px/1.3 var(--ui);display:block}
+.paper span{color:var(--soft);font-size:15px}
+
+/* ---------- close ---------- */
+.close{padding:170px 0 120px;text-align:center}
+.close h2{font-size:clamp(46px,7vw,100px)}
+.close h2 .kn{color:var(--turmeric);display:block;font-size:.62em;margin-top:10px}
+.close p{color:var(--soft);font-size:20px;margin:24px auto 40px;max-width:36ch}
+footer{border-top:1px solid var(--line);padding:28px 0 40px;font-size:13px;color:var(--soft)}
+footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
+
+/* ---------- responsive ---------- */
+@media (max-width:900px){
+  nav .links{display:none}
+  .hero{grid-template-columns:1fr;padding-top:90px;min-height:auto}
+  .hand-stage{height:56vh;order:-1}
+  .hero .lede{max-width:none}
+  .scroll-cue{display:none}
+  .stats,.feat,.apps,.gstrip,.team,.split{grid-template-columns:1fr}
+  .feat article,.feat article:not(:nth-child(3n+1)){padding:28px 0;border-left:0}
+  .person,.person:not(:first-child){padding:26px 0;border-left:0;border-bottom:1px solid #DCCFB8}
+  .how{height:560vh}
+  .how .pin{grid-template-columns:1fr;align-content:center;gap:18px;padding:66px 16px 16px}
+  .how h2{font-size:30px;margin-bottom:10px}
+  .steps li{display:none;border:0;padding-top:0}
+  .steps li.on{display:block}
+  .steps li::before{top:0}
+  .tag{display:none}
+  .specs .row{grid-template-columns:1fr;gap:6px}
+  .wrap{padding:0 16px}
+  .hero{padding-left:16px;padding-right:16px}
+  section.block{padding:100px 0}
+  .problem{padding:100px 0}
+  .stats{margin-top:50px;gap:10px}
+}
+@media (prefers-reduced-motion:reduce){
+  .rv{opacity:1;transform:none;transition:none}
+  html{scroll-behavior:auto}
+}
+</style>
+</head>
+<body>
+
+<nav id="nav">
+  <div class="wrap">
+    <a class="brand" href="#top"><b>ISL-Kan</b><span>ಸಂಜ್ಞೆ → ಕನ್ನಡ</span></a>
+    <div class="links">
+      <a href="#problem">Why</a>
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#apps">Where it helps</a>
+      <a href="#specs">Specs</a>
+      <a href="#team">Team</a>
+      <a href="/results">Results</a>
+    </div>
+    <a class="btn primary" href="/app">Try it live</a>
+  </div>
+</nav>
+
+<!-- ============ HERO ============ -->
+<header class="hero" id="top">
+  <div>
+    <h1 class="rv">Sign it.<br>Hear it in<br><em>Kannada.</em></h1>
+    <p class="lede rv d1">ISL-Kan Translate watches Indian Sign Language through an ordinary webcam and turns it into spoken, written Kannada as you sign.</p>
+    <div class="ctas rv d2">
+      <a class="btn primary big" href="/app">Try it live</a>
+      <a class="btn ghost big" href="#how">See how it works</a>
+    </div>
+  </div>
+  <div class="hand-stage rv d1" aria-label="A 3D hand made of the 21 points the camera tracks, counting one, two, five">
+    <canvas id="hero3d"></canvas>
+    <div class="reading"><span class="en" id="readEn">Number 5</span><span class="kn" id="readKn">ಐದು</span></div>
+  </div>
+  <div class="scroll-cue">Scroll</div>
+</header>
+
+<!-- ============ PROBLEM ============ -->
+<section class="light problem" id="problem">
+  <div class="wrap">
+    <p class="intro rv">Millions of people in India speak with their hands. <span>Almost nobody around them can understand it.</span></p>
+    <div class="stats">
+      <div class="stat rv">
+        <div class="num" data-count="50.7" data-dec="1">0<small>lakh</small></div>
+        <p>people in India live with a hearing disability, by the last Census count.<sup>1</sup></p>
+      </div>
+      <div class="stat hot rv d1">
+        <div class="num">&lt;<span data-count="300">0</span></div>
+        <p>certified Indian Sign Language interpreters serve the whole country.<sup>2</sup></p>
+      </div>
+      <div class="stat rv d2">
+        <div class="num"><span data-count="16000" data-sep="1">0</span>+</div>
+        <p>people with a hearing disability for every certified interpreter.<sup>3</sup></p>
+      </div>
+    </div>
+    <p class="intro rv" style="margin-top:100px">So we built an interpreter that fits in a laptop. <span>It speaks the language of the people at the counter.</span></p>
+    <p class="cite">
+      1. Census of India 2011: 50,71,007 persons with hearing disability, 18.9% of 2.68 crore disabled persons (<a href="https://a11y.enabled.in/census-of-india-2011-disabled-population/" target="_blank" rel="noopener">compiled table</a>).<br>
+      2. Indian Sign Language Research and Training Centre: “only less than 300 certified interpreters” (<a href="https://islrtc.nic.in/?p=6487" target="_blank" rel="noopener">islrtc.nic.in</a>).<br>
+      3. Our arithmetic from 1 and 2: 50,71,007 ÷ 300 ≈ 16,900.
+    </p>
+  </div>
+</section>
+
+<!-- ============ HOW IT WORKS ============ -->
+<section class="how" id="how">
+  <div class="pin">
+    <div>
+      <h2>From a sign to a sentence in under a breath.</h2>
+      <ol class="steps" id="steps">
+        <li data-n="1"><b>The webcam sees you</b><span>Any laptop camera. No gloves, sensors or green screen.</span></li>
+        <li data-n="2"><b>Hands become 42 points</b><span>MediaPipe finds 21 joints on each hand, every frame.</span></li>
+        <li data-n="3"><b>The model reads the sign</b><span>30 frames of movement go to a Random Forest trained on our recordings.</span></li>
+        <li data-n="4"><b>Signs build a sentence</b><span>Each sign you lock in joins the gloss, in ISL word order.</span></li>
+        <li data-n="5"><b>Grammar is filled in</b><span>Gemini turns the gloss into a natural sentence.</span></li>
+        <li data-n="6"><b>Kannada, out loud</b><span>The sentence appears in Kannada script and is spoken aloud.</span></li>
+      </ol>
+    </div>
+    <div class="screen" id="screen">
+      <canvas id="howCanvas"></canvas>
+      <div class="layer" data-step="0"><i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i><span class="rec"><i></i>Live</span></div>
+      <div class="layer" data-step="1"><span class="tag">21 landmarks × 2 hands</span></div>
+      <div class="layer" data-step="2"><div><div class="chip">DRINK</div><div class="conf"><i></i></div><div class="small">91% sure · held for 0.6 s</div></div></div>
+      <div class="layer" data-step="3"><div class="gloss"><span>I</span><span>WANT</span><span class="new">DRINK</span><span>WATER</span></div></div>
+      <div class="layer" data-step="4"><div><div class="sentence">“I want to drink water.”</div><div class="small">English, from the gloss I · WANT · DRINK · WATER</div></div></div>
+      <div class="layer" data-step="5"><div><div class="knbig">ನನಗೆ ನೀರು<br>ಕುಡಿಯಬೇಕು</div><div class="speak"><span class="bars"><i></i><i></i><i></i><i></i></span>Speaking Kannada</div></div></div>
+      <div class="progress" id="howProg"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FEATURES ============ -->
+<section class="block" id="features">
+  <div class="wrap">
+    <div class="head rv">
+      <h2>Everything it takes to hold a conversation.</h2>
+      <p>Built for a real counter, a real classroom, a real conversation. Not a lab demo.</p>
+    </div>
+    <div class="feat">
+      <article class="rv"><div class="glyph" id="nWords">23</div><h3>Everyday words</h3><p>Greetings, needs and questions you use daily, recognised as whole moving signs.</p></article>
+      <article class="rv d1"><div class="glyph">A–Z 0–9</div><h3>Fingerspelling</h3><p>Names, places and anything without a sign can be spelled letter by letter.</p></article>
+      <article class="rv d2"><div class="glyph">ಕ</div><h3>Kannada first</h3><p>Every sentence comes out in Kannada script, checked so it never slips into another language.</p></article>
+      <article class="rv"><div class="glyph">5</div><h3>Five languages</h3><p>Switch to Hindi, Tamil, Telugu or French with one tap.</p></article>
+      <article class="rv d1"><div class="glyph"><span class="bars"><i></i><i></i><i></i><i></i></span></div><h3>It speaks</h3><p>Sentences are read aloud, so the hearing person never has to look at a screen.</p></article>
+      <article class="rv d2"><div class="glyph">3D</div><h3>See what it sees</h3><p>A live 3D outline of your hands and face shows exactly what the camera is tracking.</p></article>
+    </div>
+    <div class="gstrip">
+      <div class="gcard rv"><span class="e">👍</span><div><b>Thumbs up</b><span>Adds the sign to your sentence</span></div></div>
+      <div class="gcard rv d1"><span class="e">👎</span><div><b>Thumbs down</b><span>Undoes the last word</span></div></div>
+      <div class="gcard rv d2"><span class="e">👍👍</span><div><b>Both thumbs up</b><span>Makes the sentence</span></div></div>
+    </div>
+    <p class="rv" style="color:var(--soft);margin-top:22px">Hands-free mode: the signer controls everything without anyone touching the keyboard.</p>
+  </div>
+</section>
+
+<!-- ============ APPLICATIONS ============ -->
+<section class="light block" id="apps">
+  <div class="wrap">
+    <div class="head rv">
+      <h2>Wherever a conversation stalls.</h2>
+      <p>Places where a missing interpreter turns a two-minute task into a struggle.</p>
+    </div>
+    <div class="apps">
+      <div class="app rv"><div class="where">Hospitals</div><p>Describe symptoms at registration or to a nurse without waiting for someone to come and interpret.</p><div class="say">ನನಗೆ ನೋವು ಇದೆ<small>“I am in pain.”</small></div></div>
+      <div class="app rv d1"><div class="where">Banks &amp; offices</div><p>Ask at the counter, follow up on a form or open an account in your own words.</p><div class="say">ನನಗೆ ಸಹಾಯ ಬೇಕು<small>“I need help.”</small></div></div>
+      <div class="app rv d2"><div class="where">Schools</div><p>Let deaf students answer in class and talk with teachers who have not learned ISL.</p><div class="say">ನನಗೆ ಅರ್ಥವಾಗಲಿಲ್ಲ<small>“I didn’t understand.”</small></div></div>
+      <div class="app rv"><div class="where">Shops</div><p>Order food, ask for prices and pay without pointing or writing notes.</p><div class="say">ಇದು ಎಷ್ಟು?<small>“How much is this?”</small></div></div>
+      <div class="app rv d1"><div class="where">Emergencies</div><p>Get urgent needs across to police, transport staff or passers-by in seconds.</p><div class="say">ದಯವಿಟ್ಟು ಸಹಾಯ ಮಾಡಿ<small>“Please help.”</small></div></div>
+      <div class="app rv d2"><div class="where">Learning ISL</div><p>Hearing family and friends can practise signs and see instantly whether they got them right.</p><div class="say">ಧನ್ಯವಾದಗಳು<small>“Thank you.”</small></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SPECS ============ -->
+<section class="block" id="specs">
+  <div class="wrap">
+    <div class="head rv"><h2>Tech specs</h2><p><a href="/results" style="color:var(--turmeric);text-decoration:none;font-weight:700">See the full results: per-sign scores, confusion matrix and more →</a></p></div>
+    <dl class="specs rv">
+      <div class="row"><dt>Recognition accuracy</dt><dd><div class="split">
+        <div><span class="big" id="accWords">98.0%</span><span class="note" id="noteWords">Words model, on held-out clips · 96.1% averaged over 5-fold cross-validation</span></div>
+        <div><span class="big" id="accSpell">95.2%</span><span class="note" id="noteSpell">Letters &amp; numbers model, on held-out clips · 92.4% averaged over 5-fold cross-validation</span></div>
+      </div></dd></div>
+      <div class="row"><dt>Vocabulary</dt><dd><span class="big" id="vocab">23 words · 36 characters</span><span class="note">A–Z and 0–9 for fingerspelling. New signs can be recorded and trained in minutes.</span></dd></div>
+      <div class="row"><dt>Hand tracking</dt><dd><span class="big">2 hands × 21 landmarks</span><span class="note">MediaPipe Hands. Each frame becomes 84 numbers, measured from the wrist and scaled to hand size.</span></dd></div>
+      <div class="row"><dt>Sign model</dt><dd><span class="big">Random Forest, 200 trees</span><span class="note">Every sign is resampled to 30 frames: a 2,520-number fingerprint of the movement.</span></dd></div>
+      <div class="row"><dt>Sentence engine</dt><dd><span class="big">Google Gemini</span><span class="note">Gloss to natural sentence, with a script check, automatic retry and a local cache so repeated sentences work offline.</span></dd></div>
+      <div class="row"><dt>Output languages</dt><dd><span class="big">ಕನ್ನಡ · हिन्दी · தமிழ் · తెలుగు · Français</span><span class="note">Plus spoken Kannada audio.</span></dd></div>
+      <div class="row"><dt>Ways to add a sign</dt><dd><ul><li>Hands-free gestures: 👍 add, 👎 undo, 👍👍 make sentence</li><li>Hold a sign steady to add it automatically</li><li>Keyboard shortcuts for a helper</li></ul></dd></div>
+      <div class="row"><dt>Hardware</dt><dd><span class="big">Any laptop with a webcam</span><span class="note">Runs on the CPU. No GPU, gloves or depth camera needed.</span></dd></div>
+      <div class="row"><dt>Software</dt><dd><span class="note" style="color:var(--ivory)">Python, OpenCV, MediaPipe, scikit-learn, Flask, three.js. Runs in any modern browser.</span></dd></div>
+    </dl>
+  </div>
+</section>
+
+<!-- ============ TEAM ============ -->
+<section class="light block" id="team">
+  <div class="wrap">
+    <div class="head rv"><h2>The people behind it.</h2><p>A final-year project at the Department of Artificial Intelligence &amp; Data Science, RNS Institute of Technology, Bengaluru.</p></div>
+    <div class="team">
+      <div class="person rv"><div class="avatar">K</div><h3>K V Ketan</h3><p>1RN23AD025</p></div>
+      <div class="person rv d1"><div class="avatar">P</div><h3>M Prasanna</h3><p>1RN23AD064</p></div>
+      <div class="person rv d2"><div class="avatar">R</div><h3>Prof. Ramya B K</h3><p>Project guide</p></div>
+    </div>
+    <div class="paper rv">
+      <div class="doc" aria-hidden="true"></div>
+      <div class="t"><b>ISL-Kan Translate: Real-Time Indian Sign Language to Kannada Translation</b><span>Our research paper, in IEEE conference format.</span></div>
+      <a class="btn ghost" href="/paper" target="_blank" rel="noopener" id="paperLink">Read the paper</a>
+    </div>
+  </div>
+</section>
+
+<!-- ============ CLOSE ============ -->
+<section class="close">
+  <div class="wrap">
+    <h2 class="rv">Your hands.<br>Their language.<span class="kn">ನಿಮ್ಮ ಕೈಗಳು. ಅವರ ಭಾಷೆ.</span></h2>
+    <p class="rv d1">Sit in front of the camera and sign. It takes about ten seconds to get started.</p>
+    <a class="btn primary big rv d2" href="/app">Try it live</a>
+  </div>
+</section>
+
+<footer><div class="wrap"><span>ISL-Kan Translate · Dept. of AI &amp; Data Science, RNS Institute of Technology, Bengaluru</span><span>K V Ketan · M Prasanna · Guide: Prof. Ramya B K</span></div></footer>
+
+<script src="/static/vendor/three.min.js"></script>
+<script>
+/* ================= hand model: 21 MediaPipe-style landmarks ================= */
+const V=(x,y,z)=>({x,y,z});
+const add=(a,b)=>V(a.x+b.x,a.y+b.y,a.z+b.z), mul=(a,s)=>V(a.x*s,a.y*s,a.z*s);
+const norm=a=>{const l=Math.hypot(a.x,a.y,a.z)||1;return V(a.x/l,a.y/l,a.z/l)};
+const N=V(0,0,1);                                 // palm faces the viewer; fingers bend toward +z
+const FINGERS=[ // base, spread angle (rad), segment lengths, max bend per joint
+  {b:V(-.30,.18,.02),u:norm(V(-.85,.55,.15)),len:[.36,.30,.26],max:[.5,.9,.8],thumb:true},
+  {b:V(-.20,.86,0),a:.10,len:[.42,.25,.20],max:[1.45,1.6,1.1]},
+  {b:V(-.02,.90,0),a:0,len:[.46,.28,.21],max:[1.45,1.6,1.1]},
+  {b:V(.16,.84,0),a:-.09,len:[.43,.26,.20],max:[1.45,1.6,1.1]},
+  {b:V(.32,.72,0),a:-.20,len:[.34,.21,.18],max:[1.45,1.6,1.1]},
+];
+function handPoints(c,spread){            // c = curl per finger 0..1
+  const P=[V(0,0,0)];
+  FINGERS.forEach((f,i)=>{
+    let p=f.b; P.push(p);
+    let u,w;
+    if(f.thumb){u=f.u;w=norm(V(.85,.05,.55));}
+    else{const a=f.a*(1+spread*(i===2?0:1.6))+(i===2?0:0);u=V(-Math.sin(a),Math.cos(a),0);w=N;}
+    let phi=0;
+    for(let j=0;j<3;j++){
+      phi+=c[i]*f.max[j];
+      const d=norm(add(mul(u,Math.cos(phi)),mul(w,Math.sin(phi))));
+      p=add(p,mul(d,f.len[j])); P.push(p);
+    }
+  });
+  return P;  // 21 points
+}
+const BONES=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
+const POSES=[ // [curls], spread, English, Kannada
+  {c:[0,0,0,0,0],s:.6,en:"Number 5",kn:"ಐದು"},
+  {c:[1,0,1,1,1],s:0,en:"Number 1",kn:"ಒಂದು"},
+  {c:[1,0,0,1,1],s:1,en:"Number 2",kn:"ಎರಡು"},
+  {c:[.9,1,1,1,1],s:0,en:"Fist",kn:"ಮುಷ್ಟಿ"},
+];
+const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
+function poseAt(t,seq,hold=1.6,move=.7){      // returns blended curls/spread and index
+  const per=hold+move, k=Math.floor(t/per)%seq.length, r=t%per;
+  const a=POSES[seq[k]], b=POSES[seq[(k+1)%seq.length]];
+  const m=r<hold?0:ease((r-hold)/move);
+  return {c:a.c.map((v,i)=>v+(b.c[i]-v)*m), s:a.s+(b.s-a.s)*m, idx:m<.5?seq[k]:seq[(k+1)%seq.length]};
+}
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ================= hero: three.js hand ================= */
+(function(){
+  if(!window.THREE) return;
+  const cv=document.getElementById('hero3d');
+  const renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  const scene=new THREE.Scene();
+  const cam=new THREE.PerspectiveCamera(32,1,.1,50); cam.position.set(0,.6,4.5); cam.lookAt(0,.5,0);
+  scene.add(new THREE.HemisphereLight(0xF4ECDC,0x0F2A33,.9));
+  const key=new THREE.DirectionalLight(0xffffff,.8); key.position.set(2,3,4); scene.add(key);
+  const rim=new THREE.DirectionalLight(0xE9A93A,.7); rim.position.set(-3,1,-2); scene.add(rim);
+  const group=new THREE.Group(); scene.add(group);
+  const jointMat=new THREE.MeshStandardMaterial({color:0xF4ECDC,roughness:.45,metalness:.05});
+  const tipMat=new THREE.MeshStandardMaterial({color:0xE9A93A,roughness:.35,emissive:0x3a2405});
+  const boneMat=new THREE.MeshStandardMaterial({color:0x8DB9BB,roughness:.5});
+  const sph=new THREE.SphereGeometry(1,20,14), cyl=new THREE.CylinderGeometry(1,1,1,12);
+  const joints=[...Array(21)].map((_,i)=>{const m=new THREE.Mesh(sph,[4,8,12,16,20].includes(i)?tipMat:jointMat);m.scale.setScalar(i===0?.065:.045);group.add(m);return m});
+  const bones=BONES.map(()=>{const m=new THREE.Mesh(cyl,boneMat);group.add(m);return m});
+  // palm membrane
+  const palmGeo=new THREE.BufferGeometry(); palmGeo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(6*3*3),3));
+  const palm=new THREE.Mesh(palmGeo,new THREE.MeshBasicMaterial({color:0x8DB9BB,transparent:true,opacity:.13,side:THREE.DoubleSide})); group.add(palm);
+  // floor ring
+  const ring=new THREE.Mesh(new THREE.RingGeometry(.9,.915,96),new THREE.MeshBasicMaterial({color:0x24515D,side:THREE.DoubleSide}));
+  ring.rotation.x=-Math.PI/2; ring.position.y=-.32; scene.add(ring);
+  const ring2=ring.clone(); ring2.scale.setScalar(1.45); scene.add(ring2);
+  const up=new THREE.Vector3(0,1,0), tmp=new THREE.Vector3();
+  function place(P){
+    P.forEach((p,i)=>joints[i].position.set(p.x,p.y,p.z));
+    BONES.forEach(([a,b],i)=>{
+      const A=joints[a].position,B=joints[b].position,m=bones[i];
+      tmp.subVectors(B,A); const L=tmp.length();
+      m.position.copy(A).addScaledVector(tmp,.5); m.scale.set(.018,L,.018);
+      m.quaternion.setFromUnitVectors(up,tmp.normalize());
+    });
+    const tri=[[0,1,5],[0,5,9],[0,9,13],[0,13,17],[1,2,5],[5,9,13]]; const arr=palmGeo.attributes.position.array; let k=0;
+    tri.forEach(t=>t.forEach(i=>{arr[k++]=P[i].x;arr[k++]=P[i].y;arr[k++]=P[i].z}));
+    palmGeo.attributes.position.needsUpdate=true; palmGeo.computeBoundingSphere();
+  }
+  function size(){const r=cv.getBoundingClientRect();renderer.setSize(r.width,r.height,false);cam.aspect=r.width/r.height;cam.updateProjectionMatrix()}
+  addEventListener('resize',size); size();
+  let mx=0,my=0; addEventListener('pointermove',e=>{mx=e.clientX/innerWidth-.5;my=e.clientY/innerHeight-.5});
+  const en=document.getElementById('readEn'),kn=document.getElementById('readKn'); let last=-1;
+  const t0=performance.now();
+  (function loop(now){
+    const t=reduce?0:(now-t0)/1000;
+    const p=poseAt(t,[0,1,2,0,3]);
+    place(handPoints(p.c,p.s));
+    if(p.idx!==last){last=p.idx;kn.style.opacity=0;setTimeout(()=>{en.textContent=POSES[p.idx].en;kn.textContent=POSES[p.idx].kn;kn.style.opacity=1},150)}
+    group.position.y=-.22+Math.sin(t*1.1)*.03;
+    group.rotation.y+=((Math.sin(t*.35)*.45+mx*.8)-group.rotation.y)*.05;
+    group.rotation.x+=((-.08+my*.4)-group.rotation.x)*.05;
+    renderer.render(scene,cam);
+    requestAnimationFrame(loop);
+  })(t0);
+})();
+
+/* ================= how it works: pinned scroll ================= */
+(function(){
+  const sec=document.getElementById('how'), cv=document.getElementById('howCanvas'), ctx=cv.getContext('2d');
+  const lis=[...document.querySelectorAll('#steps li')], layers=[...document.querySelectorAll('.layer')], prog=document.getElementById('howProg');
+  let step=-1, frac=0;
+  function setStep(s){ if(s===step) return; step=s;
+    lis.forEach((li,i)=>li.classList.toggle('on',i===s)); layers.forEach(l=>l.classList.toggle('on',+l.dataset.step===s)); }
+  function onScroll(){
+    const r=sec.getBoundingClientRect(), total=sec.offsetHeight-innerHeight;
+    const p=Math.min(1,Math.max(0,-r.top/total));
+    frac=p; setStep(Math.min(5,Math.floor(p*6))); prog.style.width=(p*100)+'%';
+  }
+  addEventListener('scroll',onScroll,{passive:true}); onScroll();
+  function size(){const r=cv.getBoundingClientRect(),d=Math.min(devicePixelRatio,2);cv.width=r.width*d;cv.height=r.height*d;ctx.setTransform(d,0,0,d,0,0)}
+  addEventListener('resize',size); size();
+  const t0=performance.now();
+  (function draw(now){
+    const W=cv.clientWidth,H=cv.clientHeight; ctx.clearRect(0,0,W,H);
+    const t=reduce?0:(now-t0)/1000;
+    // landmark visibility: fades in through step 1, fades out after step 2
+    const local=frac*6;                         // 0..6
+    const show = step<=1 ? 1 : Math.max(0,1-(local-2)*1.4);
+    const dots = Math.min(1,Math.max(0,local-.75)*1.6) * show;
+    if(show>0){
+      const c=[.95,.2,.25,.3,.35].map((v,i)=>v*(.5+.5*Math.sin(t*1.4+i*.5)));   // gentle "C" shape breathing
+      const P=handPoints(c,.3), s=H*.42, ox=W*.5, oy=H*.84, ry=Math.sin(t*.6)*.35;
+      const pr=p=>{const x=p.x*Math.cos(ry)+p.z*Math.sin(ry);return [ox+x*s, oy-p.y*s]};
+      const Q=P.map(pr);
+      ctx.globalAlpha=show*(1-dots*.6); ctx.lineCap='round'; ctx.lineJoin='round';
+      // "skin" silhouette
+      ctx.strokeStyle='#C99A7A'; ctx.fillStyle='#C99A7A';
+      ctx.beginPath(); [0,1,5,9,13,17].forEach((i,k)=>k?ctx.lineTo(...Q[i]):ctx.moveTo(...Q[i])); ctx.closePath(); ctx.fill();
+      ctx.lineWidth=s*.13; [[1,2,3,4],[5,6,7,8],[9,10,11,12],[13,14,15,16],[17,18,19,20]].forEach(f=>{ctx.beginPath();ctx.moveTo(...Q[f[0]]);f.slice(1).forEach(i=>ctx.lineTo(...Q[i]));ctx.stroke()});
+      ctx.lineWidth=s*.22; ctx.beginPath(); ctx.moveTo(...Q[0]); ctx.lineTo(ox,H+20); ctx.stroke();
+      // landmarks
+      if(dots>0){
+        ctx.globalAlpha=dots; ctx.lineWidth=2.5; ctx.strokeStyle='#8DB9BB';
+        BONES.forEach(([a,b])=>{ctx.beginPath();ctx.moveTo(...Q[a]);ctx.lineTo(...Q[b]);ctx.stroke()});
+        Q.forEach((q,i)=>{ctx.beginPath();ctx.arc(q[0],q[1],[4,8,12,16,20].includes(i)?6:4.5,0,7);ctx.fillStyle=[4,8,12,16,20].includes(i)?'#E9A93A':'#F4ECDC';ctx.fill()});
+      }
+      ctx.globalAlpha=1;
+    }
+    requestAnimationFrame(draw);
+  })(t0);
+})();
+
+/* ================= reveal + counters + nav ================= */
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.15});
+document.querySelectorAll('.rv').forEach(el=>io.observe(el));
+const fmtIN=n=>n.toLocaleString('en-IN');
+const cio=new IntersectionObserver(es=>es.forEach(e=>{
+  if(!e.isIntersecting) return; cio.unobserve(e.target);
+  const el=e.target, to=+el.dataset.count, dec=+(el.dataset.dec||0), small=el.querySelector('small');
+  const t0=performance.now(), dur=reduce?0:1600;
+  (function tick(now){
+    const k=dur?Math.min(1,(now-t0)/dur):1, v=to*(1-Math.pow(1-k,3));
+    const txt=dec?v.toFixed(dec):(el.dataset.sep?fmtIN(Math.round(v)):Math.round(v));
+    el.firstChild.nodeValue=txt; if(small&&!el.contains(small)) el.appendChild(small);
+    if(k<1) requestAnimationFrame(tick);
+  })(t0);
+}),{threshold:.5});
+document.querySelectorAll('[data-count]').forEach(el=>{if(!el.firstChild)el.textContent='0';cio.observe(el)});
+const nav=document.getElementById('nav');
+addEventListener('scroll',()=>nav.classList.toggle('solid',scrollY>40),{passive:true});
+// live numbers from evaluate.py (falls back to the values written above)
+fetch('/results/data').then(r=>r.json()).then(d=>{
+  const pc=v=>(v*100).toFixed(1)+'%', set=(id,t)=>{const e=document.getElementById(id);if(e)e.textContent=t};
+  const words=g=>d[g]?d[g].per_class.filter(c=>c.label!=='none').length:null;
+  if(d.words){set('accWords',pc(d.words.holdout.accuracy));set('noteWords',`Words model, on held-out clips · ${pc(d.words.cv.mean)} averaged over ${d.words.cv.folds.length}-fold cross-validation`);set('nWords',words('words'))}
+  if(d.spell){set('accSpell',pc(d.spell.holdout.accuracy));set('noteSpell',`Letters & numbers model, on held-out clips · ${pc(d.spell.cv.mean)} averaged over ${d.spell.cv.folds.length}-fold cross-validation`)}
+  if(d.words||d.spell) set('vocab',`${words('words')??23} words · ${words('spell')??36} characters`);
+}).catch(()=>{});
+// hide the paper button if the PDF isn't bundled
+fetch('/paper',{method:'HEAD'}).then(r=>{if(!r.ok)document.getElementById('paperLink').style.display='none'}).catch(()=>{});
+</script>
+</body>
+</html>

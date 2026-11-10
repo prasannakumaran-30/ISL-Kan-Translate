@@ -1,0 +1,111 @@
+# ISL-Kan Translate
+
+Real-time **Indian Sign Language → Kannada** translation on an ordinary laptop webcam.
+
+Sign a few words, confirm each one, and the app builds a grammatical sentence, shows it in
+Kannada (plus Hindi, Tamil, Telugu and French) and reads it aloud.
+
+```
+I  WANT  DRINK  WATER   →   "I want to drink water."   →   ನನಗೆ ನೀರು ಕುಡಿಯಬೇಕು
+```
+
+**Pipeline:** webcam → MediaPipe Hands (2 × 21 landmarks) → 84 numbers per frame, 30 frames
+per sign → Random Forest (words, or letters & numbers) → signer confirms → Gemini builds the
+sentence and translates it → Kannada text + speech.
+
+## Results
+
+Measured with `evaluate.py` on clips recorded by the team (single signer):
+
+| Model | Signs | Hold-out accuracy | 5-fold cross-validation |
+|---|---|---|---|
+| Words | 23 words + none | 98.0% | 96.1% ± 2.5 |
+| Letters & numbers | A–Z, 0–9 + none | 95.2% | 92.4% ± 1.9 |
+
+The full dashboard (per-sign scores, confusion matrix, what the model looks at) is at
+`http://127.0.0.1:5000/results` while the app runs.
+
+## Features
+
+- Two models: everyday **words**, and **fingerspelling** (A–Z, 0–9) for names and places
+- Three ways to add a sign: keyboard, hold-to-add, or **hands-free gestures**
+  (👍 add · 👎 undo · 👍👍 make sentence)
+- Sentences in **Kannada**, Hindi, Tamil, Telugu and French, with a script check so
+  Kannada never comes back in another script
+- **Spoken Kannada** output (gTTS)
+- Live **3D view** of the tracked hands and face (three.js)
+- Product website, results dashboard and the research paper, all served by the app
+
+## Setup (Windows, Python 3.10 or 3.11)
+
+```powershell
+git clone <this-repo-url>
+cd <repo-folder>
+py -3.11 -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+Set your Gemini API key (get one at https://aistudio.google.com/apikey):
+
+```powershell
+setx GEMINI_API_KEY "your-key"     # then open a new terminal
+```
+
+Without a key the app still runs, but shows the plain signed words instead of sentences.
+
+## Run
+
+```powershell
+python app.py
+```
+
+| Page | What it is |
+|---|---|
+| `http://127.0.0.1:5000/` | Project website |
+| `http://127.0.0.1:5000/app` | The live translator |
+| `http://127.0.0.1:5000/results` | Results dashboard |
+| `http://127.0.0.1:5000/paper` | Research paper (PDF) |
+
+Options: `--camera 1` (another webcam), `--port 5001`, `--no-face` (skip face tracking on slow
+laptops), `--no-browser`.
+
+## Train on your own signs
+
+The recorded videos are not in this repository (they are large and show the signer's face),
+but the trained models are, so the app works straight after cloning. To record and retrain:
+
+```powershell
+python record_clips.py words HELLO        # record clips for one sign (or: all / missing)
+python extract_keypoints.py words         # videos -> features
+python train.py words                     # train the model the app uses
+python evaluate.py words                  # update the results dashboard
+```
+
+Use `spell` instead of `words` for letters and numbers. The vocabulary is in `config.py`.
+
+## Project structure
+
+| File | Purpose |
+|---|---|
+| `app.py` | Flask server: camera loop, recognition, gestures, speech, all web pages |
+| `config.py` | Vocabulary, recording and model settings |
+| `features.py` | MediaPipe landmarks → normalised 84-number frame vectors |
+| `record_clips.py` | Webcam clip recorder with countdown |
+| `extract_keypoints.py` | Recorded clips → training features |
+| `train.py` | Trains the Random Forest models |
+| `evaluate.py` | Accuracy, cross-validation, confusion matrix → `results/` |
+| `gemini_sentence.py` | Gloss → sentence + translations, with script validation and cache |
+| `static/` | Website, translator UI, results dashboard, paper, three.js |
+
+## Team
+
+**K V Ketan** (1RN23AD025) · **M Prasanna** (1RN23AD064)
+Guide: **Prof. Ramya B K**
+Department of Artificial Intelligence & Data Science, RNS Institute of Technology, Bengaluru
+
+## Limitations
+
+Trained on one signer in one environment, so accuracy for new signers is expected to be lower.
+Signs are entered one at a time (no continuous sentence recognition yet), hands only (no facial
+grammar), and new sentences need an internet connection for Gemini.

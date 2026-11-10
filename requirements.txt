@@ -1,0 +1,14 @@
+mediapipe==0.10.14
+# mediapipe also installs opencv-contrib-python; pin both OpenCV packages to the same version
+opencv-python==4.10.0.84
+opencv-contrib-python==4.10.0.84
+# mediapipe 0.10.14 is built for NumPy 1.x and crashes with NumPy 2
+numpy==1.26.4
+scikit-learn==1.5.2
+joblib==1.4.2
+# Gemini API (sentence building + translation)
+google-genai
+# Web frontend
+flask
+# Kannada voice output
+gTTS

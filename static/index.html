@@ -1,0 +1,520 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ISL-Kan Translate</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Baloo+Tamma+2:wght@500;600;700;800&family=Noto+Sans+Devanagari:wght@500;600&family=Noto+Sans+Tamil:wght@500;600&family=Noto+Sans+Telugu:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* Karnataka silk palette */
+  --peacock-night:#0F2A33;   /* page */
+  --peacock:#153A45;         /* panels */
+  --peacock-line:#24515D;    /* rules, outlines */
+  --peacock-soft:#8DB9BB;    /* secondary text */
+  --ivory:#F4ECDC;           /* primary text */
+  --turmeric:#E9A93A;        /* live sign, add, focus */
+  --kumkum:#B83A4B;          /* locked */
+  --coral:#E0707C;           /* second hand */
+  --ui:"Atkinson Hyperlegible",system-ui,sans-serif;
+  --display:"Baloo Tamma 2","Nirmala UI",sans-serif;
+  --indic:"Baloo Tamma 2","Noto Sans Devanagari","Noto Sans Tamil","Noto Sans Telugu","Nirmala UI",sans-serif;
+}
+*{box-sizing:border-box}
+html{background:var(--peacock-night)}
+body{margin:0;color:var(--ivory);font:400 15px/1.5 var(--ui);background:
+  radial-gradient(1100px 700px at 28% 18%, #17414C 0%, transparent 60%), var(--peacock-night);min-height:100vh}
+button{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--turmeric);outline-offset:2px}
+
+/* ---------- top bar ---------- */
+.bar{display:flex;align-items:center;gap:22px;flex-wrap:wrap;padding:16px 28px;max-width:1520px;margin:0 auto}
+.mark{color:inherit;text-decoration:none;display:flex;align-items:baseline;gap:10px;margin-right:auto}
+.mark b{font:800 28px/1 var(--display);letter-spacing:.2px}
+.mark span{font:600 20px/1 var(--display);color:var(--turmeric)}
+.seg{display:inline-flex;border:1px solid var(--peacock-line);border-radius:999px;padding:3px;gap:2px}
+.seg button{border:0;background:none;padding:7px 14px;border-radius:999px;cursor:pointer;color:var(--peacock-soft);font-weight:700;font-size:14px}
+.seg button[aria-pressed="true"]{background:var(--ivory);color:var(--peacock-night)}
+.seg button:disabled{opacity:.4;cursor:not-allowed}
+.health{display:flex;gap:14px;font-size:13px;color:var(--peacock-soft)}
+.health i{display:inline-block;width:8px;height:8px;border-radius:50%;background:#5a7177;margin-right:6px;vertical-align:1px}
+.health .on i{background:#5FD3A3}.health .off i{background:var(--kumkum)}
+
+/* ---------- main grid ---------- */
+main{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(340px,1fr);gap:22px;padding:4px 28px 28px;max-width:1520px;margin:0 auto}
+
+/* stage: the 3D signer */
+.stage{position:relative;border-radius:28px;overflow:hidden;min-height:540px;background:
+  radial-gradient(80% 70% at 50% 45%, #1B4A56 0%, #10303A 70%);border:1px solid var(--peacock-line)}
+#avatar{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab}
+#avatar:active{cursor:grabbing}
+.camfull{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none;background:#0b2026}
+.stage.camera-view .camfull{display:block}
+.stage.camera-view #avatar,.stage.camera-view .pip{display:none}
+.pip{position:absolute;right:16px;bottom:16px;width:22%;min-width:150px;aspect-ratio:4/3;object-fit:cover;border-radius:14px;
+  border:2px solid rgba(244,236,220,.35);background:#0b2026}
+.stage-top{position:absolute;left:18px;top:16px;right:18px;display:flex;justify-content:space-between;align-items:center;pointer-events:none}
+.stage-top>*{pointer-events:auto}
+.who{font-size:13px;color:var(--peacock-soft)}
+.who b{color:var(--ivory)}
+.views{display:inline-flex;gap:4px;background:rgba(15,42,51,.7);border-radius:999px;padding:3px}
+.views button{border:0;background:none;color:var(--peacock-soft);padding:5px 12px;border-radius:999px;cursor:pointer;font-weight:700;font-size:13px}
+.views button[aria-pressed="true"]{background:rgba(244,236,220,.14);color:var(--ivory)}
+.empty-stage{position:absolute;inset:0;display:grid;place-items:center;text-align:center;pointer-events:none;transition:opacity .4s}
+.empty-stage p{margin:0;font:600 22px/1.3 var(--display);color:var(--peacock-soft)}
+.empty-stage small{display:block;font:400 14px var(--ui);margin-top:6px}
+.gestures{position:absolute;left:18px;bottom:16px;display:none;gap:8px}
+.stage.gesture-mode .gestures{display:flex}
+.g{position:relative;overflow:hidden;border:1px solid rgba(244,236,220,.25);border-radius:12px;padding:7px 12px;font-size:13px;background:rgba(15,42,51,.75)}
+.g .fill{position:absolute;inset:0;width:0;background:rgba(233,169,58,.35);transition:width .08s linear}
+.g span{position:relative}
+.g.active{border-color:var(--turmeric)}
+.drag-hint{position:absolute;left:50%;top:16px;transform:translateX(-50%);font-size:12px;color:var(--peacock-soft);opacity:.8}
+
+/* rail */
+.rail{display:flex;flex-direction:column;gap:18px;min-width:0}
+.panel{background:var(--peacock);border:1px solid var(--peacock-line);border-radius:18px;padding:18px 20px}
+.panel h2{margin:0 0 10px;font:600 15px var(--ui);color:var(--peacock-soft)}
+.now{display:flex;align-items:center;gap:14px;min-height:84px}
+.now .word{font:800 64px/1 var(--display);letter-spacing:.5px;color:var(--turmeric);word-break:break-word}
+.now .word.idle{color:#3E6C76}
+.now .lock-tag{display:none;background:var(--kumkum);color:var(--ivory);font-weight:700;font-size:13px;border-radius:8px;padding:3px 9px}
+.now.locked .word{color:var(--ivory)}
+.now.locked .lock-tag{display:inline-block}
+.holdbar{height:6px;border-radius:3px;background:rgba(244,236,220,.08);margin:10px 0 14px;overflow:hidden}
+.holdbar i{display:block;height:100%;width:0;background:var(--turmeric);transition:width .15s linear}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{border:1px solid var(--peacock-line);background:transparent;border-radius:12px;padding:10px 15px;font-weight:700;cursor:pointer;display:inline-flex;gap:8px;align-items:center}
+.btn kbd{font:700 11px var(--ui);color:var(--peacock-soft);border:1px solid var(--peacock-line);border-radius:5px;padding:0 5px}
+.btn:hover{border-color:var(--peacock-soft)}
+.btn.add{background:var(--turmeric);border-color:var(--turmeric);color:#2A1C05}
+.btn.add kbd{color:#5a3f0e;border-color:#c48b26}
+.btn.lockb[aria-pressed="true"]{background:var(--kumkum);border-color:var(--kumkum)}
+.btn.make{background:var(--ivory);border-color:var(--ivory);color:var(--peacock-night)}
+.btn.make kbd{color:#4d6a70;border-color:#c9c0ae}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn[hidden]{display:none}
+.recent{margin-top:14px;font-size:13px;color:var(--peacock-soft)}
+.recent button{border:1px dashed var(--peacock-line);background:none;border-radius:999px;padding:5px 11px;margin:4px 6px 0 0;cursor:pointer;color:var(--ivory);font-weight:700}
+.recent button small{color:var(--peacock-soft);margin-right:5px}
+.tokens{display:flex;flex-wrap:wrap;gap:8px;min-height:50px;align-items:center;margin-bottom:14px}
+.tok{font:700 19px/1 var(--display);padding:9px 12px 7px;border-radius:10px;background:#1E4C58}
+.tok.sp{background:none;border:1.5px solid var(--turmeric);color:var(--turmeric);letter-spacing:3px}
+.tok.sp small{display:block;font:400 10px var(--ui);letter-spacing:0;color:var(--peacock-soft);margin-top:2px}
+.tok.typing{background:none;border:1.5px dashed var(--turmeric);letter-spacing:3px}
+.tok.typing::after{content:"";display:inline-block;width:2px;height:16px;background:var(--turmeric);margin-left:3px;vertical-align:-2px;animation:caret 1s steps(1) infinite}
+.tok.new{animation:settle .35s ease-out}
+@keyframes settle{from{transform:translateY(-8px);opacity:0}to{transform:none;opacity:1}}
+@keyframes caret{50%{opacity:0}}
+.placeholder{color:#5f8a91}
+.status{margin-top:12px;font-size:14px;color:var(--peacock-soft);min-height:21px}
+
+/* conversation */
+.talk{grid-column:1/-1;background:var(--peacock);border:1px solid var(--peacock-line);border-radius:22px;padding:20px 24px}
+.talk-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+.talk-head h2{margin:0;font:700 22px var(--display)}
+.langs{display:flex;gap:6px;flex-wrap:wrap}
+.langs button{border:1px solid var(--peacock-line);background:none;border-radius:999px;padding:5px 13px;cursor:pointer;color:var(--peacock-soft);font-weight:700;font-size:14px}
+.langs button[aria-pressed="true"]{border-color:var(--turmeric);color:var(--turmeric)}
+.entry{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 18px;padding:18px 0;border-top:1px solid var(--peacock-line)}
+.entry:first-of-type{border-top:0}
+.entry .signed{grid-column:1/-1;font-size:13px;color:var(--peacock-soft)}
+.entry .en{font-size:19px}
+.entry .tr{grid-column:1;font:700 36px/1.35 var(--indic);color:var(--ivory)}
+.entry.latest .tr{color:var(--turmeric);font-size:44px}
+.entry.writing .tr{animation:write 1.1s cubic-bezier(.4,0,.2,1) both}
+@keyframes write{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+.entry .speak{grid-column:2;grid-row:2/4;align-self:center}
+.entry.older .en{font-size:16px;color:var(--peacock-soft)}
+.entry.older .tr{font-size:24px}
+.entry .err{grid-column:1/-1;color:#F09AA5;font-size:13px}
+.pendingbar{height:3px;background:linear-gradient(90deg,transparent,var(--turmeric),transparent);background-size:40% 100%;background-repeat:no-repeat;animation:sweep 1.2s linear infinite;margin:14px 0 4px}
+@keyframes sweep{from{background-position:-40% 0}to{background-position:140% 0}}
+.blank{padding:22px 0 8px;color:var(--peacock-soft)}
+
+footer{max-width:1520px;margin:0 auto;padding:0 28px 26px;font-size:13px;color:#6E979D;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ivory);color:var(--peacock-night);font-weight:700;padding:10px 16px;border-radius:12px;opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.show{opacity:1}
+
+@media (max-width:1050px){main{grid-template-columns:1fr}.stage{min-height:420px}.health{display:none}}
+@media (max-width:560px){.pip{width:32%;min-width:0;top:56px;bottom:auto;right:12px}.gestures{flex-wrap:wrap;right:12px}.bar{padding:14px 16px}main{padding:4px 16px 20px}.talk{padding:16px}.now .word{font-size:48px}.entry.latest .tr{font-size:32px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <a class="mark" href="/" title="Back to the overview"><b>ISL-Kan</b><span>ಸಂಜ್ಞೆ → ಕನ್ನಡ</span></a>
+  <div class="seg" id="entrySeg" role="group" aria-label="How signs are added">
+    <button data-entry="keys">Keyboard</button>
+    <button data-entry="auto">Hold to add</button>
+    <button data-entry="gesture">Gestures</button>
+  </div>
+  <div class="seg" id="modeSeg" role="group" aria-label="Sign set">
+    <button data-mode="words">Words</button>
+    <button data-mode="spell">Letters &amp; numbers</button>
+  </div>
+  <div class="health">
+    <span id="hCam"><i></i>Camera</span><span id="hFace"><i></i>Face</span><span id="hAi"><i></i>Gemini</span>
+  </div>
+</header>
+
+<main>
+  <section class="stage" id="stage" aria-label="Signer">
+    <canvas id="avatar" aria-label="3D view of the signer's face and hands. Drag to rotate."></canvas>
+    <img class="camfull" id="camFull" alt="Live camera">
+    <img class="pip" id="pip" alt="Live camera">
+    <div class="stage-top">
+      <div class="who" id="who">Waiting for the camera</div>
+      <div class="views" role="group" aria-label="View">
+        <button data-view="avatar" aria-pressed="true">3D</button>
+        <button data-view="camera" aria-pressed="false">Camera</button>
+      </div>
+    </div>
+    <div class="drag-hint" id="dragHint">Drag to rotate</div>
+    <div class="empty-stage" id="emptyStage"><p>Sit in front of the camera<small>Your face and hands will appear here in 3D.</small></p></div>
+    <div class="gestures" aria-label="Gesture commands">
+      <div class="g" data-g="up"><div class="fill"></div><span>👍 Add sign</span></div>
+      <div class="g" data-g="down"><div class="fill"></div><span>👎 Undo</span></div>
+      <div class="g" data-g="both_up"><div class="fill"></div><span>👍👍 Make sentence</span></div>
+    </div>
+  </section>
+
+  <section class="rail">
+    <div class="panel">
+      <h2>Now signing</h2>
+      <div class="now" id="now"><div class="word idle" id="nowWord">–</div><span class="lock-tag">Locked</span></div>
+      <div class="holdbar" id="holdbar" hidden><i id="holdfill"></i></div>
+      <div class="row">
+        <button class="btn lockb" id="btnLock" aria-pressed="false">Lock <kbd>L</kbd></button>
+        <button class="btn add" id="btnAdd">Add sign <kbd>Enter</kbd></button>
+      </div>
+      <div class="recent" id="recent"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Your sentence</h2>
+      <div class="tokens" id="tokens"></div>
+      <div class="row">
+        <button class="btn make" id="btnEnd">Make sentence <kbd>E</kbd></button>
+        <button class="btn" id="btnSpace" hidden>Finish word <kbd>Space</kbd></button>
+        <button class="btn" id="btnBack">Undo <kbd>B</kbd></button>
+        <button class="btn" id="btnClear">Clear <kbd>C</kbd></button>
+      </div>
+      <div class="status" id="status" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section class="talk" aria-label="Conversation">
+    <div class="talk-head">
+      <h2>Conversation</h2>
+      <div class="langs" id="langs" role="group" aria-label="Translation language"></div>
+    </div>
+    <div id="pending"></div>
+    <div id="entries"><div class="blank">Signed sentences appear here, in English and in the language you pick.</div></div>
+  </section>
+</main>
+
+<footer>
+  <span>ISL-Kan Translate, Department of Artificial Intelligence and Data Science, RNS Institute of Technology, Bengaluru</span>
+  <span>K V Ketan, M Prasanna. Guide: Prof. Ramya B K</span>
+</footer>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="/static/vendor/three.min.js"></script>
+<script src="/static/vendor/OrbitControls.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const SPEECH = {kn:"kn-IN", hi:"hi-IN", ta:"ta-IN", te:"te-IN", fr:"fr-FR", en:"en-IN"};
+let S = null, lang = "kn", prev = {tokens:"", latestKey:"", hist:"", recent:"", lang:"", pending:null};
+let pose = null, poseAt = 0;
+
+function toast(msg){ const t=$("toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"),2400); }
+
+/* =====================================================================
+   3D avatar: face mesh + both hands from MediaPipe landmarks (three.js)
+   ===================================================================== */
+const Avatar = (() => {
+  if (!window.THREE) return {update(){}, ready:false};
+  const canvas = $("avatar");
+  const renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 50);
+  camera.position.set(0, 0.05, 4.1);
+  const controls = new THREE.OrbitControls(camera, canvas);
+  controls.enablePan = false; controls.enableDamping = true; controls.dampingFactor = 0.08;
+  controls.minDistance = 2.4; controls.maxDistance = 7;
+  let lastTouch = -1e9;
+  controls.addEventListener("start", () => { lastTouch = performance.now(); $("dragHint").style.opacity = 0; });
+  controls.addEventListener("end", () => { lastTouch = performance.now(); });
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const key = new THREE.DirectionalLight(0xfff1d6, 0.9); key.position.set(1.5, 2, 3); scene.add(key);
+  const root = new THREE.Group(); scene.add(root);
+
+  // floor ring gives depth when rotating
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.25, 1.27, 96),
+    new THREE.MeshBasicMaterial({color:0x8DB9BB, transparent:true, opacity:.22, side:THREE.DoubleSide}));
+  ring.rotation.x = -Math.PI/2; ring.position.y = -1.25; root.add(ring);
+
+  const SCALE = 2.4, AR = 4/3;
+  const toV = (p, out) => out.set((0.5 - p[0]) * SCALE * AR, (0.5 - p[1]) * SCALE, -p[2] * SCALE * AR);
+
+  // ---- face
+  const NF = 468, faceCur = new Float32Array(NF*3), faceTgt = new Float32Array(NF*3);
+  const faceGeo = new THREE.BufferGeometry();
+  faceGeo.setAttribute("position", new THREE.BufferAttribute(faceCur, 3));
+  const facePts = new THREE.Points(faceGeo, new THREE.PointsMaterial({color:0xBFE3E0, size:0.014, transparent:true, opacity:.85}));
+  const meshMat = new THREE.LineBasicMaterial({color:0x5FA3AA, transparent:true, opacity:.22});
+  const contMat = new THREE.LineBasicMaterial({color:0xF4ECDC, transparent:true, opacity:.9});
+  let faceMesh = null, faceCont = null, faceAlpha = 0;
+  root.add(facePts);
+
+  // ---- hands
+  const handColor = {Left:0xE9A93A, Right:0xE0707C};
+  const hands = {};
+  const jointGeo = new THREE.SphereGeometry(0.019, 14, 10);
+  const boneGeo = new THREE.CylinderGeometry(0.011, 0.011, 1, 10);
+  let HAND_EDGES = [];
+  function makeHand(label){
+    const g = new THREE.Group(); root.add(g);
+    const jm = new THREE.MeshStandardMaterial({color:handColor[label], emissive:handColor[label], emissiveIntensity:.25, roughness:.35, metalness:.1});
+    const bm = new THREE.MeshStandardMaterial({color:0xF4ECDC, emissive:0x6f6a5f, emissiveIntensity:.3, roughness:.6});
+    const joints = [...Array(21)].map((_, i) => { const m = new THREE.Mesh(jointGeo, jm); if ([4,8,12,16,20].includes(i)) m.scale.setScalar(1.45); if (i === 0) m.scale.setScalar(1.6); g.add(m); return m; });
+    const bones = HAND_EDGES.map(() => { const m = new THREE.Mesh(boneGeo, bm); g.add(m); return m; });
+    return {g, joints, bones, cur: [...Array(21)].map(() => new THREE.Vector3()), tgt: [...Array(21)].map(() => new THREE.Vector3()), seen: 0, alpha: 0, fresh: true, jm, bm};
+  }
+
+  fetch("/meta").then(r => r.json()).then(m => {
+    HAND_EDGES = m.hand;
+    hands.Left = makeHand("Left"); hands.Right = makeHand("Right");
+    const mk = (edges, mat) => { const geo = new THREE.BufferGeometry(); geo.setAttribute("position", faceGeo.getAttribute("position")); geo.setIndex(edges.flat()); const l = new THREE.LineSegments(geo, mat); root.add(l); return l; };
+    faceMesh = mk(m.face_mesh, meshMat); faceCont = mk(m.face_contours, contMat);
+  }).catch(() => {});
+
+  const up = new THREE.Vector3(0, 1, 0), tmp = new THREE.Vector3(), mid = new THREE.Vector3();
+  let faceSeen = 0, faceFresh = true;
+
+  function update(p){
+    const now = performance.now();
+    if (p.face){
+      for (let i = 0; i < NF; i++){ toV(p.face[i], tmp); faceTgt[i*3] = tmp.x; faceTgt[i*3+1] = tmp.y; faceTgt[i*3+2] = tmp.z; }
+      if (faceFresh){ faceCur.set(faceTgt); faceFresh = false; }
+      faceSeen = now;
+    }
+    for (const h of p.hands || []){
+      const H = hands[h.label]; if (!H) continue;
+      h.pts.forEach((q, i) => toV(q, H.tgt[i]));
+      // MediaPipe hand z is relative to the wrist; anchor the wrist near the face plane
+      if (H.fresh){ H.cur.forEach((v, i) => v.copy(H.tgt[i])); H.fresh = false; }
+      H.seen = now;
+    }
+  }
+
+  function resize(){
+    const r = canvas.getBoundingClientRect();
+    if (!r.width) return;
+    renderer.setSize(r.width, r.height, false);
+    camera.aspect = r.width / r.height; camera.updateProjectionMatrix();
+  }
+  new ResizeObserver(resize).observe(canvas); resize();
+
+  function frame(t){
+    const now = performance.now(), k = 0.42;
+    // face
+    const faceOn = now - faceSeen < 600;
+    if (!faceOn) faceFresh = true;
+    faceAlpha += ((faceOn ? 1 : 0) - faceAlpha) * 0.12;
+    for (let i = 0; i < faceCur.length; i++) faceCur[i] += (faceTgt[i] - faceCur[i]) * k;
+    faceGeo.attributes.position.needsUpdate = true;
+    facePts.material.opacity = .85 * faceAlpha; meshMat.opacity = .22 * faceAlpha; contMat.opacity = .9 * faceAlpha;
+    facePts.visible = faceAlpha > .02; if (faceMesh){ faceMesh.visible = faceCont.visible = faceAlpha > .02; }
+    // hands
+    let anyHand = false;
+    for (const label in hands){
+      const H = hands[label], on = now - H.seen < 350;
+      if (!on) H.fresh = true; else anyHand = true;
+      H.alpha += ((on ? 1 : 0) - H.alpha) * 0.2;
+      H.g.visible = H.alpha > .03;
+      H.jm.opacity = H.bm.opacity = H.alpha; H.jm.transparent = H.bm.transparent = true;
+      H.cur.forEach((v, i) => { v.lerp(H.tgt[i], k); H.joints[i].position.copy(v); });
+      HAND_EDGES.forEach(([a, b], i) => {
+        const A = H.cur[a], B = H.cur[b], bone = H.bones[i];
+        mid.addVectors(A, B).multiplyScalar(.5); tmp.subVectors(B, A);
+        const len = tmp.length() || 1e-6;
+        bone.position.copy(mid); bone.scale.set(1, len, 1);
+        bone.quaternion.setFromUnitVectors(up, tmp.divideScalar(len));
+      });
+    }
+    // gentle sway until someone drags the view
+    if (!REDUCED && now - lastTouch > 5000) root.rotation.y += (Math.sin(t / 2600) * 0.22 - root.rotation.y) * 0.03;
+    controls.update();
+    renderer.render(scene, camera);
+    const present = faceOn || anyHand;
+    $("emptyStage").style.opacity = present ? 0 : 1;
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  return {update, ready:true};
+})();
+
+if (!Avatar.ready){ $("stage").classList.add("camera-view"); }
+
+/* live landmarks (server-sent events) */
+function connectStream(){
+  const es = new EventSource("/stream");
+  es.onmessage = e => { pose = JSON.parse(e.data); poseAt = performance.now(); Avatar.update(pose); renderGesture(); };
+  es.onerror = () => { es.close(); setTimeout(connectStream, 1500); };
+}
+function renderGesture(){
+  if (!S || S.entry !== "gesture") return;
+  document.querySelectorAll(".g").forEach(el => {
+    const on = pose && pose.gesture === el.dataset.g;
+    el.classList.toggle("active", on);
+    el.querySelector(".fill").style.width = on ? Math.round((pose.gp || 0) * 100) + "%" : "0";
+  });
+}
+
+/* =====================================================================
+   App state
+   ===================================================================== */
+async function poll(){
+  try { const r = await fetch("/state", {cache:"no-store"}); S = await r.json(); render(); }
+  catch (e) { setHealth("hCam", false); $("status").textContent = "The app server has stopped. Run python app.py again."; }
+  setTimeout(poll, 180);
+}
+async function act(action, arg){
+  try {
+    const r = await fetch("/action", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action, arg})});
+    S = await r.json(); render();
+  } catch (e) { toast("The app server is not reachable."); }
+}
+function setHealth(id, on){ $(id).className = on ? "on" : "off"; }
+
+function render(){
+  if (!S) return;
+  setHealth("hCam", S.camera_ok !== false); setHealth("hFace", S.face_ok); setHealth("hAi", S.gemini_key);
+  $("hAi").title = S.gemini_key ? "Gemini key found" : "GEMINI_API_KEY is not set";
+  $("who").innerHTML = S.camera_ok === false ? "<b>Camera not available</b>"
+    : S.hand_found ? "<b>Hands detected</b>" + (S.face_ok ? " with face" : "") : (S.face_ok ? "<b>Face detected</b>, raise your hands" : "Waiting for a signer");
+  document.querySelectorAll("#entrySeg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.entry === S.entry));
+  document.querySelectorAll("#modeSeg button").forEach(b => { b.setAttribute("aria-pressed", b.dataset.mode === S.mode); b.disabled = !S.modes.includes(b.dataset.mode); });
+  $("stage").classList.toggle("gesture-mode", S.entry === "gesture");
+  if (S.entry !== "gesture") document.querySelectorAll(".g .fill").forEach(f => f.style.width = "0");
+
+  // now signing
+  const shown = S.locked || S.seeing;
+  $("nowWord").textContent = shown || "–";
+  $("nowWord").classList.toggle("idle", !shown);
+  $("now").classList.toggle("locked", !!S.locked);
+  $("btnLock").setAttribute("aria-pressed", !!S.locked);
+  $("btnLock").firstChild.textContent = S.locked ? "Unlock " : "Lock ";
+  $("btnAdd").disabled = S.entry === "keys" ? !S.locked : !(S.locked || S.seeing);
+  $("holdbar").hidden = S.entry !== "auto";
+  $("holdfill").style.width = Math.round((S.hold || 0) * 100) + "%";
+  const rk = JSON.stringify(S.recent);
+  if (rk !== prev.recent){
+    prev.recent = rk;
+    $("recent").innerHTML = S.recent.length ? "Missed it? Lock a recent sign: " +
+      S.recent.map((r, i) => `<button data-i="${i}"><small>${i+1}</small>${esc(r)}</button>`).join("") : "";
+  }
+
+  // sentence tokens: only the newly added token animates
+  const tk = JSON.stringify([S.glosses, S.spelling]);
+  if (tk !== prev.tokens){
+    const old = prev.tokens ? JSON.parse(prev.tokens) : [[], ""];
+    const grew = S.glosses.length === old[0].length + 1;
+    let html = S.glosses.map((g, i) => {
+      const cls = "tok" + (g.spelled ? " sp" : "") + (grew && i === S.glosses.length - 1 ? " new" : "");
+      return g.spelled ? `<span class="${cls}">${esc(g.text)}<small>spelled</small></span>` : `<span class="${cls}">${esc(g.text)}</span>`;
+    }).join("");
+    if (S.spelling) html += `<span class="tok typing${S.spelling.length > old[1].length ? " new" : ""}">${esc(S.spelling)}</span>`;
+    $("tokens").innerHTML = html || `<span class="placeholder">Added signs build up here, for example I&nbsp;&nbsp;WANT&nbsp;&nbsp;DRINK&nbsp;&nbsp;WATER.</span>`;
+    prev.tokens = tk;
+  }
+  $("btnEnd").disabled = S.pending || (!S.glosses.length && !S.spelling);
+  $("btnSpace").hidden = S.mode !== "spell";
+  $("status").textContent = S.status;
+  renderTalk();
+}
+
+function langButtons(){
+  $("langs").innerHTML = Object.entries(S.languages).map(([c, n]) => `<button data-lang="${c}" aria-pressed="${c === lang}">${esc(n)}</button>`).join("");
+}
+function glossLine(gl){ return gl.map(g => g.startsWith("#") ? g.slice(1).split("").join("-") : g).join("  "); }
+
+function renderTalk(){
+  if (prev.lang === "") langButtons();
+  $("pending").innerHTML = S.pending ? '<div class="pendingbar"></div><div class="blank" style="padding-top:4px">Building the sentence and translating…</div>' : "";
+  const key = JSON.stringify([S.history, lang]);
+  if (key === prev.hist) return;
+  const latestKey = S.history[0] ? JSON.stringify(S.history[0]) : "";
+  const isNew = latestKey && latestKey !== prev.latestKey;
+  prev.hist = key; prev.latestKey = latestKey; prev.lang = lang;
+  if (!S.history.length){ $("entries").innerHTML = '<div class="blank">Signed sentences appear here, in English and in the language you pick.</div>'; return; }
+  $("entries").innerHTML = S.history.map((h, i) => {
+    const tr = (h.translations || {})[lang] || "";
+    const cls = "entry " + (i === 0 ? "latest" + (isNew ? " writing" : "") : "older");
+    return `<article class="${cls}">
+      <div class="signed">Signed: ${esc(glossLine(h.glosses))}</div>
+      <div class="en">${esc(h.english)}</div>
+      <div class="tr" lang="${lang}">${esc(tr) || '<span class="placeholder" style="font:400 15px var(--ui)">No translation for this language.</span>'}</div>
+      <button class="btn speak" data-i="${i}">Speak</button>
+      ${h.error && h.source === "fallback" ? `<div class="err">${esc("Gemini error: " + h.error.slice(0, 180))}</div>` : ""}
+    </article>`;
+  }).join("");
+}
+
+/* speech: Google TTS through the server (works for Kannada); browser voice as a fallback */
+let audio = null;
+function speak(i){
+  const h = S && S.history[i]; if (!h) return;
+  const text = (h.translations || {})[lang] || h.english, code = (h.translations || {})[lang] ? lang : "en";
+  if (audio) audio.pause();
+  audio = new Audio(`/tts?lang=${code}&text=${encodeURIComponent(text)}`);
+  audio.play().catch(() => {
+    toast("Online voice is not available, so the English sentence is read by the browser.");
+    const u = new SpeechSynthesisUtterance(h.english); u.lang = SPEECH.en; speechSynthesis.cancel(); speechSynthesis.speak(u);
+  });
+}
+
+/* ---------- events ---------- */
+$("btnLock").onclick = () => act("lock");
+$("btnAdd").onclick = () => act("add");
+$("btnEnd").onclick = () => act("end");
+$("btnSpace").onclick = () => act("space");
+$("btnBack").onclick = () => act("back");
+$("btnClear").onclick = () => act("clear");
+$("entrySeg").onclick = e => { const b = e.target.closest("button"); if (b) act("entry", b.dataset.entry); };
+$("modeSeg").onclick = e => { const b = e.target.closest("button"); if (b && !b.disabled) act("mode", b.dataset.mode); };
+$("recent").onclick = e => { const b = e.target.closest("button"); if (b) act("lock_recent", +b.dataset.i); };
+$("langs").onclick = e => { const b = e.target.closest("button"); if (b){ lang = b.dataset.lang; langButtons(); prev.hist = ""; renderTalk(); } };
+$("entries").onclick = e => { const b = e.target.closest(".speak"); if (b) speak(+b.dataset.i); };
+document.querySelector(".views").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll(".views button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  $("stage").classList.toggle("camera-view", b.dataset.view === "camera" || !Avatar.ready);
+};
+document.addEventListener("click", e => { const b = e.target.closest("button"); if (b) b.blur(); });
+document.addEventListener("keydown", e => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  const map = {l:["lock"], enter:["add"], m:["mode"], " ":["space"], e:["end"], b:["back"], backspace:["back"], c:["clear"],
+               "1":["lock_recent",0], "2":["lock_recent",1], "3":["lock_recent",2]};
+  if (k === "t"){ const codes = Object.keys(S.languages); lang = codes[(codes.indexOf(lang) + 1) % codes.length]; langButtons(); prev.hist = ""; renderTalk(); return; }
+  if (map[k]){ e.preventDefault(); act(...map[k]); }
+});
+
+// camera images: start once, retry if the stream drops
+for (const id of ["pip", "camFull"]){
+  const img = $(id); img.src = "/video";
+  img.onerror = () => setTimeout(() => { img.src = "/video?" + Date.now(); }, 1200);
+}
+connectStream();
+poll();
+</script>
+</body>
+</html>
