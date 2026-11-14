@@ -33,7 +33,7 @@ from flask import Flask, Response, abort, jsonify, request, send_file, send_from
 from config import (BASE_DIR, CAMERA_INDEX, CLIP_SECONDS, GROUPS, LANGUAGES, MAX_GLOSSES,
                     NONE_LABEL, PREDICT_EVERY, group_paths)
 import features
-from features import frame_features, make_hands, make_pose, model_frame_dim, sequence_to_vector
+from features import frame_features, hand_slots, make_hands, make_pose, model_frame_dim, sequence_to_vector
 from gemini_sentence import gloss_text, make_sentence
 
 HOLD_SECONDS = 0.6      # a shown sign stays at least this long, so you can react
@@ -96,12 +96,13 @@ def detect_gesture(hand_pts):
 class Engine:
     """Camera + recognition loop in a background thread; the web page reads its state."""
 
-    def __init__(self, camera, use_face=True):
+    def __init__(self, camera, use_face=True, camera_on=False):
         self.models = {g: load_model(g) for g in GROUPS}
         self.modes = [g for g in GROUPS if self.models[g]]
         if not self.modes:
             raise SystemExit("No trained model. Run: python extract_keypoints.py words  then  python train.py words")
         self.camera, self.use_face = camera, use_face
+        self.camera_on = camera_on                   # the webcam opens only after the user turns it on
         self.lock = threading.Lock()
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.mode = self.modes[0]
@@ -114,7 +115,7 @@ class Engine:
         self.auto_block = None                       # hold-to-add: sign already added, wait for a change
         self.g_cur, self.g_since, self.g_fired = None, 0.0, False
         self.flash = None                            # last action, shown briefly in the UI
-        self.status = "Sign in front of the camera."
+        self.status = "Turn on the camera to start." if not camera_on else "Sign in front of the camera."
         self.jpeg, self.pose_json, self.hand_found, self.camera_ok = None, None, False, None
         self.face_ok = False
 
@@ -123,12 +124,6 @@ class Engine:
         threading.Thread(target=self._loop, daemon=True).start()
 
     def _loop(self):
-        cap = features.open_camera(self.camera)
-        if not cap.isOpened():
-            self.camera_ok = False
-            self.status = "The webcam could not be opened. Close other camera apps, or run: python app.py --camera 1"
-            return
-        self.camera_ok = True
         hands = make_hands()
         # body (nose + shoulders) only if a trained model uses hand-position features
         pose = make_pose() if any(m and model_frame_dim(m[0]) > 84 for m in self.models.values()) else None
@@ -139,8 +134,30 @@ class Engine:
                                         min_detection_confidence=0.5, min_tracking_confidence=0.5)
             except Exception as e:                   # face mesh is optional
                 print("[warn] face mesh unavailable:", e)
-        face_pts, n = None, 0
         while True:
+            while not self.camera_on:                # camera off: wait for the user
+                time.sleep(0.1)
+            cap = features.open_camera(self.camera)
+            if not cap.isOpened():
+                with self.lock:
+                    self.camera_ok, self.camera_on = False, False
+                    self.status = "The webcam could not be opened. Close other camera apps, or run: python app.py --camera 1"
+                continue
+            self.camera_ok = True
+            with self.lock:
+                self.status = "Sign in front of the camera."
+            self._run_camera(cap, hands, pose, face)
+            cap.release()
+            with self.lock:                          # camera turned off: clear everything live
+                self.jpeg, self.hand_found, self.face_ok = None, False, False
+                self.window.clear()
+                self.shown, self.locked, self.auto_block, self.g_cur = None, None, None, None
+                self.status = "Camera is off. Turn it on to continue."
+            self.pose_json = json.dumps({"hands": [], "face": None, "gesture": None, "gp": 0, "off": True})
+
+    def _run_camera(self, cap, hands, pose, face):
+        face_pts, n = None, 0
+        while self.camera_on:
             ok, frame = cap.read()
             if not ok:
                 time.sleep(0.05)
@@ -153,9 +170,9 @@ class Engine:
                 face_pts = ([[round(l.x, 4), round(l.y, 4), round(l.z, 4)] for l in fr.multi_face_landmarks[0].landmark]
                             if fr.multi_face_landmarks else None)
             hand_list = []
-            if results.multi_hand_landmarks:
-                for lms, hd in zip(results.multi_hand_landmarks, results.multi_handedness):
-                    hand_list.append({"label": hd.classification[0].label,
+            for label, lms in hand_slots(results).items():   # same left/right slots as the model uses
+                if lms is not None:
+                    hand_list.append({"label": label,
                                       "pts": [[round(l.x, 4), round(l.y, 4), round(l.z, 4)] for l in lms.landmark]})
             with self.lock:
                 self.window.append((now, vec, found))
@@ -303,6 +320,10 @@ class Engine:
                     self.window.clear(); self.recent.clear()
                     self.shown, self.locked, self.auto_block = None, None, None
                     self.status = f"{MODE_NAME[target]}."
+            elif action == "camera":
+                self.camera_on = (arg == "on") if arg in ("on", "off") else not self.camera_on
+                if self.camera_on:
+                    self.camera_ok, self.status = None, "Starting the camera…"
             elif action == "entry":
                 if arg in ENTRY_MODES:
                     self.entry = arg
@@ -333,7 +354,7 @@ class Engine:
                 "glosses": [{"text": g.lstrip("#"), "spelled": g.startswith("#")} for g in self.glosses],
                 "spelling": self.spelling, "status": self.status, "pending": self.pending is not None,
                 "result": self.result, "history": self.history[:8], "flash": self.flash,
-                "camera_ok": self.camera_ok, "hand_found": self.hand_found, "face_ok": self.face_ok,
+                "camera_on": self.camera_on, "camera_ok": self.camera_ok, "hand_found": self.hand_found, "face_ok": self.face_ok,
                 "languages": LANGUAGES, "gemini_key": bool(os.environ.get("GEMINI_API_KEY")),
             }
 
@@ -461,10 +482,11 @@ def main():
     parser.add_argument("--port", type=int, default=5000)
     parser.add_argument("--no-face", action="store_true", help="skip the face mesh (faster on slow laptops)")
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--camera-on", action="store_true", help="turn the webcam on at start instead of waiting for the button")
     args = parser.parse_args()
     if not os.environ.get("GEMINI_API_KEY"):
         print("[warn] GEMINI_API_KEY not set - sentences will show the plain signed words only")
-    engine = Engine(args.camera, use_face=not args.no_face)
+    engine = Engine(args.camera, use_face=not args.no_face, camera_on=args.camera_on)
     engine.start()
     url = f"http://127.0.0.1:{args.port}"
     print(f"ISL-Kan Translate running at {url}  (Ctrl+C to stop)")

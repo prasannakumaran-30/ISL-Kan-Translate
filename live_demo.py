@@ -1,41 +1,56 @@
+﻿
 """
-live_demo.py - YOU lock the sign, then add it.
+live_demo.py - Sign words/letters one at a time, confirm each with ENTER,
+press e to build the sentence with Gemini and translate it.
 
-While you sign, the prediction may flicker (EAT, WATER, DRINK ...).
-The moment it shows the right sign, press L to LOCK it (it freezes on screen),
-then press ENTER to add it. Missed it? Press 1, 2 or 3 to lock a recent sign.
-Press e to build the sentence with Gemini and translate it.
+  sign -> "READY: GO" -> ENTER adds it -> ... -> e = END -> sentence + translations
 
-Keys: L lock/unlock | 1/2/3 lock recent | ENTER add locked | m words/letters
-      SPACE finish spelled word | e END | b back | c clear | t language | q quit
+Keys: ENTER add | m words/letters | SPACE finish spelled word | e END (make sentence)
+      b back | c clear | l language | q quit
 """
 import argparse
 import html
 import json
 import os
-import time
 import webbrowser
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import time
 
 import cv2
 import joblib
 import mediapipe as mp
 import numpy as np
 
-from config import (CAMERA_INDEX, CLIP_SECONDS, DEFAULT_LANGUAGE, GROUPS, LANGUAGES,
-                    MAX_GLOSSES, NONE_LABEL, OUTPUT_HTML, PREDICT_EVERY, group_paths)
-from features import frame_features, make_hands, make_pose, model_frame_dim, open_camera, sequence_to_vector
+from config import (CAMERA_INDEX, CLIP_SECONDS, CONF_THRESHOLD, DEFAULT_LANGUAGE, GROUPS,
+                    LANGUAGES, MAX_GLOSSES, NONE_LABEL, OUTPUT_HTML, PREDICT_EVERY,
+                    STABLE_PREDICTIONS, group_paths)
+from features import frame_features, make_hands, open_camera, sequence_to_vector
 from gemini_sentence import gloss_text, make_sentence
-
-# ---- display settings (change here) ----
-HOLD_SECONDS = 0.6    # a shown sign stays at least this long, so you have time to press ENTER
-RECENT_COUNT = 3      # how many recent signs are listed for keys 1/2/3
 
 mp_draw = mp.solutions.drawing_utils
 mp_hands = mp.solutions.hands
 MODE_NAME = {"words": "WORDS", "spell": "LETTERS/NUMBERS"}
+
+
+class Stability:
+    """A label becomes READY after STABLE_PREDICTIONS confident predictions in a row."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.label, self.count = None, 0
+
+    def update(self, label, conf):
+        if conf >= CONF_THRESHOLD and label == self.label:
+            self.count += 1
+        elif conf >= CONF_THRESHOLD:
+            self.label, self.count = label, 1
+        else:
+            self.label, self.count = None, 0
+        return self.label if self.count == STABLE_PREDICTIONS else None
 
 
 def load_model(group):
@@ -49,11 +64,10 @@ def load_model(group):
     return model, labels
 
 
-def write_page(glosses, spelling, locked, recent, mode, result, lang, status):
+def write_page(glosses, spelling, ready, mode, result, lang, status):
     """Browser page (OpenCV cannot draw Kannada). Reloads every second."""
     e = html.escape
     current = gloss_text(glosses) + (f"  {spelling}_" if spelling else "")
-    rec = "  ·  ".join(f"{i + 1} {e(r)}" for i, r in enumerate(recent))
     rows = ""
     if result:
         main = result["translations"].get(lang, "")
@@ -68,14 +82,14 @@ def write_page(glosses, spelling, locked, recent, mode, result, lang, status):
     page = f"""<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="refresh" content="1"><title>Sign to Sentence</title>
 <style>body{{background:#111;color:#eee;font-family:sans-serif;text-align:center;padding:4vh 4vw}}
-.mode{{color:#888;font-size:18px}} .lock{{color:#ff0;font-size:32px;min-height:42px}} .rec{{color:#6f6;font-size:22px;min-height:30px}}
-.now{{font-size:30px;color:#8fd;min-height:38px;margin-top:10px}} .st{{color:#888;font-size:18px;margin-bottom:4vh}}
+.mode{{color:#888;font-size:18px}} .ready{{font-size:30px;color:#6f6;min-height:40px}}
+.now{{font-size:28px;color:#8fd;min-height:36px}} .st{{color:#888;font-size:18px;margin-bottom:4vh}}
 .gl{{color:#999;font-size:20px}} .en{{font-size:44px;margin-top:12px}}
 .tr{{font-size:60px;color:#ffd54a;margin-top:24px}} .lang{{color:#888;font-size:18px}}
 table{{margin:28px auto;font-size:22px;color:#ccc;border-spacing:18px 6px}} td:first-child{{color:#777;text-align:right}}
 .err{{color:#f77;font-size:16px;margin-top:20px}}</style></head><body>
 <div class="mode">Mode: {MODE_NAME[mode]}</div>
-<div class="lock">{("LOCKED: " + e(locked) + "  (ENTER to add)") if locked else "&nbsp;"}</div><div class="rec">{("Recent: " + rec) if rec else "&nbsp;"}</div>
+<div class="ready">{("READY: " + e(ready) + "  (press ENTER)") if ready else "&nbsp;"}</div>
 <div class="now">{e(current) or "&nbsp;"}</div><div class="st">{e(status)}</div>{rows}</body></html>"""
     tmp = OUTPUT_HTML + ".tmp"
     try:
@@ -109,53 +123,28 @@ def main():
         print("Could not open the webcam. Try --camera 1")
         return
     hands = make_hands()
-    pose = make_pose() if any(m and model_frame_dim(m[0]) > 84 for m in models.values()) else None
     pool = ThreadPoolExecutor(max_workers=1)      # Gemini runs in the background
 
     mode = modes[0]
     window = deque()
+    stab = Stability()
     glosses, spelling = [], ""                    # confirmed words, letters being spelled
-    shown, shown_since = None, 0.0                # sign on screen right now (None = nothing)
-    recent = []                                   # last few different signs, newest first
-    locked = None                                 # frozen sign, added with ENTER
+    ready = None                                  # recognised sign waiting for ENTER
     result, pending = None, None
     lang_codes = list(LANGUAGES)
     lang = DEFAULT_LANGUAGE
     frame_count = 0
-    status = "Sign - when the right sign shows, press L to lock it"
+    top_label, top_conf = NONE_LABEL, 0.0
+    status = "Sign something, then press ENTER to add it"
 
     def page():
-        write_page(glosses, spelling, locked, recent, mode, result, lang, status)
+        write_page(glosses, spelling, ready, mode, result, lang, status)
 
     def commit_spelling():
         nonlocal spelling
         if spelling:
             glosses.append("#" + spelling)
             spelling = ""
-
-    def add(sign):
-        """Add a sign to the sentence (or to the word being spelled)."""
-        nonlocal spelling, status
-        if not sign:
-            status = "Nothing to add - sign until it shows on screen"
-        elif mode == "spell":
-            spelling += sign
-            status = f"Added {sign}. Next letter, or m to go back to words"
-        elif len(glosses) < MAX_GLOSSES:
-            glosses.append(sign)
-            status = f"Added {sign}. Next sign, or e to finish"
-
-    def reset_view():
-        nonlocal shown, locked
-        window.clear(); recent.clear(); shown = None; locked = None
-
-    def lock(sign):
-        nonlocal locked, status
-        if sign:
-            locked = sign
-            status = f"LOCKED {sign} - press ENTER to add, L to unlock"
-        else:
-            status = "Nothing to lock - sign until it shows on screen"
 
     page()
     webbrowser.open(Path(OUTPUT_HTML).resolve().as_uri())
@@ -169,7 +158,7 @@ def main():
         frame_count += 1
 
         # 1) features; keep the last CLIP_SECONDS of this mode
-        vec, results, hand_found = frame_features(hands, frame, pose)
+        vec, results, hand_found = frame_features(hands, frame)
         window.append((now, vec, hand_found))
         while now - window[0][0] > CLIP_SECONDS[mode]:
             window.popleft()
@@ -185,69 +174,57 @@ def main():
                 print("  error:", result["error"])
             page()
 
-        # 3) predict; update the shown sign (held at least HOLD_SECONDS) and the recent list
+        # 3) classify; a stable sign becomes READY
         if frame_count % PREDICT_EVERY == 0:
             model, labels = models[mode]
             if any(found for _, _, found in window):
-                x = sequence_to_vector([v for _, v, _ in window], model_frame_dim(model)).reshape(1, -1)
+                x = sequence_to_vector([v for _, v, _ in window]).reshape(1, -1)
                 probs = model.predict_proba(x)[0]
-                pred = labels[int(np.argmax(probs))]
+                best = int(np.argmax(probs))
+                top_label, top_conf = labels[best], float(probs[best])
             else:
-                pred = NONE_LABEL
-            pred = None if pred == NONE_LABEL else pred
-            if pred != shown and (shown is None or now - shown_since >= HOLD_SECONDS):
-                shown, shown_since = pred, now
-                if shown:
-                    if shown in recent:
-                        recent.remove(shown)
-                    recent.insert(0, shown)
-                    del recent[RECENT_COUNT:]
+                top_label, top_conf = NONE_LABEL, 1.0
+            accepted = stab.update(top_label, top_conf)
+            if accepted and accepted != NONE_LABEL and accepted != ready:
+                ready = accepted
                 page()
 
-        # 4) overlay (no confidence numbers)
+        # 4) overlay
         if results.multi_hand_landmarks:
             for lms in results.multi_hand_landmarks:
                 mp_draw.draw_landmarks(frame, lms, mp_hands.HAND_CONNECTIONS)
         view = cv2.flip(frame, 1)
         h, w = view.shape[:2]
-        cv2.rectangle(view, (0, 0), (w, 165), (30, 30, 30), -1)
-        draw_text(view, f"[{MODE_NAME[mode]}]  Seeing: {shown or '-'}", 30,
-                  (0, 255, 0) if shown else (150, 150, 150), 0.8)
-        if locked:
-            draw_text(view, f"LOCKED: {locked}   (ENTER add, L unlock)", 64, (0, 255, 255), 0.9)
+        cv2.rectangle(view, (0, 0), (w, 130), (30, 30, 30), -1)
+        draw_text(view, f"[{MODE_NAME[mode]}]  seeing: {top_label} ({top_conf:.2f})", 26, (200, 200, 200), 0.6)
+        if ready:
+            draw_text(view, f"READY: {ready}   (ENTER to add)", 60, (0, 255, 0), 0.9)
         else:
-            draw_text(view, "LOCKED: -   (press L to lock)", 64, (150, 150, 150), 0.9)
-        rec = "   ".join(f"{i + 1}:{r}" for i, r in enumerate(recent))
-        draw_text(view, "Recent: " + (rec or "-"), 94, (180, 255, 180), 0.6)
-        draw_text(view, "Sentence: " + (gloss_text(glosses) + (f" {spelling}_" if spelling else "") or "-"), 124)
-        draw_text(view, status, 154, (0, 255, 255), 0.55)
+            draw_text(view, "READY: -", 60, (150, 150, 150), 0.9)
+        draw_text(view, "Sentence: " + (gloss_text(glosses) + (f" {spelling}_" if spelling else "") or "-"), 92)
+        draw_text(view, status, 120, (0, 255, 255), 0.55)
         if result:
             cv2.rectangle(view, (0, h - 75), (w, h - 28), (0, 90, 0), -1)
             draw_text(view, result["english"], h - 42, (255, 255, 255), 0.8)
-        draw_text(view, "L lock | 1/2/3 lock recent | ENTER add | m mode | SPACE end word | e END | b back | c clear | t lang | q quit",
-                  h - 8, (200, 200, 200), 0.42)
+        draw_text(view, "ENTER add | m mode | SPACE end word | e END | b back | c clear | l lang | q quit",
+                  h - 8, (200, 200, 200), 0.45)
         cv2.imshow("Sign to Sentence", view)
 
         # 5) keys
         key = cv2.waitKey(1) & 0xFF
         if key == ord("q"):
             break
-        elif key in (ord("l"), ord("L")):                # L: lock the shown sign (or unlock)
-            if locked:
-                locked = None
-                status = "Unlocked - sign again"
-            else:
-                lock(shown)
-            page()
-        elif key in (ord("1"), ord("2"), ord("3")):      # lock a sign from the recent list
-            i = key - ord("1")
-            lock(recent[i] if i < len(recent) else None); page()
-        elif key == 13:                                   # ENTER: add the locked sign
-            if locked:
-                add(locked)
-                locked = None
-            else:
-                status = "Nothing locked - press L when the right sign shows"
+        elif key == 13:                                   # ENTER: add the READY sign
+            if not ready:
+                status = "Nothing ready yet - hold the sign until READY appears"
+            elif mode == "spell":
+                spelling += ready
+                status = f"Added {ready}. Next letter, or m to go back to words"
+            elif len(glosses) < MAX_GLOSSES:
+                glosses.append(ready)
+                status = f"Added {ready}. Next sign, or e to finish"
+            ready = None
+            stab.reset()                                  # same sign can become READY again (double letters)
             page()
         elif key == ord("m"):
             if len(modes) < 2:
@@ -255,7 +232,7 @@ def main():
             else:
                 commit_spelling()
                 mode = modes[(modes.index(mode) + 1) % len(modes)]
-                reset_view()
+                window.clear(); stab.reset(); ready = None
                 status = f"{MODE_NAME[mode]} mode"
             page()
         elif key == ord(" ") and mode == "spell":
@@ -268,9 +245,7 @@ def main():
                 status = "Still working on the previous sentence..."
             else:
                 pending = pool.submit(make_sentence, list(glosses))
-                glosses = []
-                recent.clear()
-                locked = None
+                glosses, ready = [], None
                 status = "Building sentence with Gemini..."
             page()
         elif key == ord("b"):
@@ -280,9 +255,9 @@ def main():
                 glosses.pop()
             page()
         elif key == ord("c"):
-            glosses, spelling, locked = [], "", None
-            recent.clear(); status = "Cleared"; page()
-        elif key == ord("t"):
+            glosses, spelling, ready = [], "", None
+            stab.reset(); status = "Cleared"; page()
+        elif key == ord("l"):
             lang = lang_codes[(lang_codes.index(lang) + 1) % len(lang_codes)]
             print("Display language:", LANGUAGES[lang])
             page()

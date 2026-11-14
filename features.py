@@ -94,6 +94,25 @@ def palm_place(hand_landmarks, body, aspect):
     return (centre - nose) / width
 
 
+def hand_slots(results):
+    """
+    MediaPipe hand results -> {"Left": landmarks or None, "Right": landmarks or None}.
+    MediaPipe sometimes gives both hands the same label; the second one then takes the
+    free slot, so two visible hands are never collapsed into one.
+    """
+    slots = {"Left": None, "Right": None}
+    if results.multi_hand_landmarks:
+        for lms, handed in zip(results.multi_hand_landmarks, results.multi_handedness):
+            label = handed.classification[0].label          # "Left" or "Right"
+            if slots[label] is None:
+                slots[label] = lms
+            else:
+                other = "Right" if label == "Left" else "Left"
+                if slots[other] is None:
+                    slots[other] = lms
+    return slots
+
+
 def frame_features(hands, frame_bgr, pose=None):
     """
     One BGR frame -> (feature vector, MediaPipe hand results, hand_found).
@@ -102,18 +121,7 @@ def frame_features(hands, frame_bgr, pose=None):
     """
     rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
     results = hands.process(rgb)
-
-    slots = {"Left": None, "Right": None}       # (shape vector, landmarks)
-    if results.multi_hand_landmarks:
-        for lms, handed in zip(results.multi_hand_landmarks, results.multi_handedness):
-            label = handed.classification[0].label          # "Left" or "Right"
-            if slots[label] is None:
-                slots[label] = lms
-            else:
-                # MediaPipe sometimes labels both hands the same: use the free slot
-                other = "Right" if label == "Left" else "Left"
-                if slots[other] is None:
-                    slots[other] = lms
+    slots = hand_slots(results)
 
     zeros = np.zeros(HAND_DIM, dtype=np.float32)
     shape = [(_normalize_hand(slots[s]) if slots[s] is not None else zeros) for s in ("Left", "Right")]

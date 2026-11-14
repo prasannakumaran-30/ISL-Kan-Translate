@@ -71,8 +71,10 @@ python app.py
 | `http://127.0.0.1:5000/results` | Results dashboard |
 | `http://127.0.0.1:5000/paper` | Research paper (PDF) |
 
+The camera stays off until you press **Turn on camera** on the translator page.
+
 Options: `--camera 1` (another webcam), `--port 5001`, `--no-face` (skip face tracking on slow
-laptops), `--no-browser`.
+laptops), `--camera-on` (start with the camera already on), `--no-browser`.
 
 ## Train on your own signs
 

@@ -63,6 +63,19 @@ main{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(340px,1fr);gap:2
 .views button[aria-pressed="true"]{background:rgba(244,236,220,.14);color:var(--ivory)}
 .empty-stage{position:absolute;inset:0;display:grid;place-items:center;text-align:center;pointer-events:none;transition:opacity .4s}
 .empty-stage p{margin:0;font:600 22px/1.3 var(--display);color:var(--peacock-soft)}
+.empty-stage.hide{opacity:0}
+.empty-stage .cam-on{pointer-events:auto;margin-top:18px;display:inline-flex;align-items:center;gap:10px;border:0;border-radius:999px;padding:13px 24px;background:var(--turmeric);color:#2A1C05;font:700 16px var(--ui);cursor:pointer}
+.empty-stage .cam-on:hover{background:#F2BA55}
+.empty-stage .cam-on svg{width:20px;height:20px}
+.empty-stage .note{display:block;font:400 13px var(--ui);color:var(--peacock-soft);margin-top:12px;max-width:34ch;margin-left:auto;margin-right:auto}
+.empty-stage .cam-off-view,.stage.cam-off .empty-stage .cam-on-view{display:none}
+.stage.cam-off .empty-stage .cam-off-view{display:block}
+.stage.cam-off .pip,.stage.cam-off .camfull,.stage.cam-off .gestures,.stage.cam-off .drag-hint{display:none}
+.stage-top .right{display:flex;gap:8px;align-items:center}
+.camtoggle{border:0;background:rgba(15,42,51,.7);color:var(--peacock-soft);padding:8px 13px;border-radius:999px;cursor:pointer;font:700 13px var(--ui);display:inline-flex;align-items:center;gap:7px}
+.camtoggle:hover{color:var(--ivory)}
+.camtoggle i{width:8px;height:8px;border-radius:50%;background:#5FD3A3}
+.stage.cam-off .camtoggle{display:none}
 .empty-stage small{display:block;font:400 14px var(--ui);margin-top:6px}
 .gestures{position:absolute;left:18px;bottom:16px;display:none;gap:8px}
 .stage.gesture-mode .gestures{display:flex}
@@ -161,19 +174,29 @@ footer{max-width:1520px;margin:0 auto;padding:0 28px 26px;font-size:13px;color:#
 </header>
 
 <main>
-  <section class="stage" id="stage" aria-label="Signer">
+  <section class="stage cam-off" id="stage" aria-label="Signer">
     <canvas id="avatar" aria-label="3D view of the signer's face and hands. Drag to rotate."></canvas>
     <img class="camfull" id="camFull" alt="Live camera">
     <img class="pip" id="pip" alt="Live camera">
     <div class="stage-top">
       <div class="who" id="who">Waiting for the camera</div>
-      <div class="views" role="group" aria-label="View">
-        <button data-view="avatar" aria-pressed="true">3D</button>
-        <button data-view="camera" aria-pressed="false">Camera</button>
+      <div class="right">
+        <button class="camtoggle" id="camOff" title="Turn the camera off"><i></i>Turn camera off</button>
+        <div class="views" role="group" aria-label="View">
+          <button data-view="avatar" aria-pressed="true">3D</button>
+          <button data-view="camera" aria-pressed="false">Camera</button>
+        </div>
       </div>
     </div>
     <div class="drag-hint" id="dragHint">Drag to rotate</div>
-    <div class="empty-stage" id="emptyStage"><p>Sit in front of the camera<small>Your face and hands will appear here in 3D.</small></p></div>
+    <div class="empty-stage" id="emptyStage">
+      <p class="cam-on-view">Sit in front of the camera<small>Your face and hands will appear here in 3D.</small></p>
+      <div class="cam-off-view">
+        <p>The camera is off<small>Turn it on when the signer is ready.</small></p>
+        <button class="cam-on" id="camOn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>Turn on camera</button>
+        <span class="note">The video stays on this computer. Nothing is recorded or saved.</span>
+      </div>
+    </div>
     <div class="gestures" aria-label="Gesture commands">
       <div class="g" data-g="up"><div class="fill"></div><span>👍 Add sign</span></div>
       <div class="g" data-g="down"><div class="fill"></div><span>👎 Undo</span></div>
@@ -354,7 +377,7 @@ const Avatar = (() => {
     controls.update();
     renderer.render(scene, camera);
     const present = faceOn || anyHand;
-    $("emptyStage").style.opacity = present ? 0 : 1;
+    $("emptyStage").classList.toggle("hide", present && !!(S && S.camera_on));
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
@@ -396,9 +419,12 @@ function setHealth(id, on){ $(id).className = on ? "on" : "off"; }
 
 function render(){
   if (!S) return;
-  setHealth("hCam", S.camera_ok !== false); setHealth("hFace", S.face_ok); setHealth("hAi", S.gemini_key);
+  $("stage").classList.toggle("cam-off", !S.camera_on);
+  setHealth("hCam", S.camera_on && S.camera_ok !== false); setHealth("hFace", S.face_ok); setHealth("hAi", S.gemini_key);
   $("hAi").title = S.gemini_key ? "Gemini key found" : "GEMINI_API_KEY is not set";
-  $("who").innerHTML = S.camera_ok === false ? "<b>Camera not available</b>"
+  $("who").innerHTML = !S.camera_on ? (S.camera_ok === false ? "<b>Camera not available</b>" : "Camera off")
+    : S.camera_ok === null ? "Starting the camera…"
+    : S.camera_ok === false ? "<b>Camera not available</b>"
     : S.hand_found ? "<b>Hands detected</b>" + (S.face_ok ? " with face" : "") : (S.face_ok ? "<b>Face detected</b>, raise your hands" : "Waiting for a signer");
   document.querySelectorAll("#entrySeg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.entry === S.entry));
   document.querySelectorAll("#modeSeg button").forEach(b => { b.setAttribute("aria-pressed", b.dataset.mode === S.mode); b.disabled = !S.modes.includes(b.dataset.mode); });
@@ -507,6 +533,10 @@ document.addEventListener("keydown", e => {
   if (k === "t"){ const codes = Object.keys(S.languages); lang = codes[(codes.indexOf(lang) + 1) % codes.length]; langButtons(); prev.hist = ""; renderTalk(); return; }
   if (map[k]){ e.preventDefault(); act(...map[k]); }
 });
+
+// camera on / off
+$("camOn").onclick = () => act("camera", "on");
+$("camOff").onclick = () => act("camera", "off");
 
 // camera images: start once, retry if the stream drops
 for (const id of ["pip", "camFull"]){
