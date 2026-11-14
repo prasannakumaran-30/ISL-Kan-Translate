@@ -1,7 +1,11 @@
-﻿"""
+"""
 gemini_sentence.py - Turn recognised sign glosses into a sentence + translations.
   ["I", "GO", "#POOL"] -> "I am going to the pool." + Kannada, Hindi ...
 "#" marks a fingerspelled word. Results are cached in sentence_cache.json.
+
+Every translation is checked: the Kannada text must really be in Kannada script
+(Tamil must be Tamil, etc.). Wrong-script answers are retried and never cached.
+
 Test:  python gemini_sentence.py I GO "#POOL"
 """
 import json
@@ -10,6 +14,19 @@ import re
 import sys
 
 from config import GEMINI_MODELS, LANGUAGES, SENTENCE_CACHE_PATH
+
+# Unicode block of each language's script, used to catch mixed-up translations
+SCRIPTS = {
+    "kn": ("Kannada script, e.g. ಕನ್ನಡ", 0x0C80, 0x0CFF),
+    "ta": ("Tamil script, e.g. தமிழ்", 0x0B80, 0x0BFF),
+    "te": ("Telugu script, e.g. తెలుగు", 0x0C00, 0x0C7F),
+    "hi": ("Devanagari script, e.g. हिन्दी", 0x0900, 0x097F),
+    "ml": ("Malayalam script, e.g. മലയാളം", 0x0D00, 0x0D7F),
+    "mr": ("Devanagari script, e.g. मराठी", 0x0900, 0x097F),
+    "bn": ("Bengali script, e.g. বাংলা", 0x0980, 0x09FF),
+    "gu": ("Gujarati script, e.g. ગુજરાતી", 0x0A80, 0x0AFF),
+}
+ATTEMPTS_PER_MODEL = 2
 
 _client = None
 
@@ -29,8 +46,25 @@ def gloss_text(glosses):
     return " ".join(f"{g[1:]} (fingerspelled)" if g.startswith("#") else g for g in glosses)
 
 
-def build_prompt(glosses):
-    langs = ", ".join(f'"{code}" ({name})' for code, name in LANGUAGES.items())
+def script_ok(code, text):
+    """True if text is mostly written in the script expected for this language."""
+    if not text:
+        return False
+    if code not in SCRIPTS:
+        return True                                  # e.g. French: Latin letters, nothing to check
+    _, lo, hi = SCRIPTS[code]
+    letters = [ch for ch in text if ch.isalpha()]
+    if not letters:
+        return False
+    inside = sum(lo <= ord(ch) <= hi for ch in letters)
+    return inside / len(letters) >= 0.8
+
+
+def build_prompt(glosses, fix_note=""):
+    lines = []
+    for code, name in LANGUAGES.items():
+        hint = f" - write it in {SCRIPTS[code][0]}" if code in SCRIPTS else ""
+        lines.append(f'  "{code}": {name}{hint}')
     keys = ", ".join(f'"{code}": "..."' for code in LANGUAGES)
     return f"""You convert Indian Sign Language (ISL) glosses into natural English, then translate it.
 Glosses are the signed words in signing order. ISL usually leaves out articles, auxiliary verbs,
@@ -44,8 +78,10 @@ Rules:
 4. Fingerspelled words are names, places or nouns. Keep them; only fix capitalisation
    (POOL -> pool, RAVI -> Ravi). Fingerspelled digits are numbers.
 5. If the glosses contain WHAT, WHERE or HOW, write a question.
-6. Translate the English sentence into {langs}, in natural everyday language and native script.
-
+6. Translate the English sentence into each language below. Put each translation under its
+   own key and write it in that language's own script. Do not mix up the languages:
+{chr(10).join(lines)}
+{fix_note}
 Return only JSON in exactly this form:
 {{"english": "...", "translations": {{{keys}}}}}
 
@@ -63,11 +99,19 @@ def _parse(text):
 
 
 def _load_cache():
+    """Load the cache and drop any entry with a translation in the wrong script
+    (for example Tamil text saved as Kannada by an older version)."""
     try:
         with open(SENTENCE_CACHE_PATH, encoding="utf-8") as f:
-            return json.load(f)
+            cache = json.load(f)
     except (FileNotFoundError, json.JSONDecodeError):
         return {}
+    good = {k: v for k, v in cache.items()
+            if all(script_ok(c, (v.get("translations") or {}).get(c, "")) for c in LANGUAGES)}
+    if len(good) != len(cache):
+        print(f"[cache] removed {len(cache) - len(good)} saved sentence(s) with a wrong-script translation")
+        _save_cache(good)
+    return good
 
 
 def _save_cache(cache):
@@ -80,31 +124,46 @@ def make_sentence(glosses):
     key = " ".join(glosses)
     cache = _load_cache()
     hit = cache.get(key)
-    if hit and all(hit["translations"].get(c) for c in LANGUAGES):
+    if hit and all(script_ok(c, hit["translations"].get(c, "")) for c in LANGUAGES):
         return {**hit, "glosses": list(glosses), "source": "cache", "error": None}
 
-    error = None
+    error, best = None, None
     try:
         from google.genai import types
         client = _get_client()
         for model in GEMINI_MODELS:
-            try:
-                resp = client.models.generate_content(
-                    model=model,
-                    contents=build_prompt(glosses),
-                    config=types.GenerateContentConfig(
-                        temperature=0, response_mime_type="application/json"),
-                )
-                english, translations = _parse(resp.text)
-                cache[key] = {"english": english, "translations": translations}
-                _save_cache(cache)
-                return {"glosses": list(glosses), "english": english,
-                        "translations": translations, "source": model, "error": None}
-            except Exception as e:
-                error = f"{model}: {e}"
+            fix_note = ""
+            for _ in range(ATTEMPTS_PER_MODEL):
+                try:
+                    resp = client.models.generate_content(
+                        model=model,
+                        contents=build_prompt(glosses, fix_note),
+                        config=types.GenerateContentConfig(
+                            temperature=0, response_mime_type="application/json"),
+                    )
+                    english, translations = _parse(resp.text)
+                    bad = [c for c in LANGUAGES if not script_ok(c, translations[c])]
+                    if not bad:
+                        cache[key] = {"english": english, "translations": translations}
+                        _save_cache(cache)
+                        return {"glosses": list(glosses), "english": english,
+                                "translations": translations, "source": model, "error": None}
+                    # keep the correct ones, blank the wrong ones, and ask again
+                    best = (english, {c: (t if c not in bad else "") for c, t in translations.items()}, model)
+                    names = ", ".join(LANGUAGES[c] for c in bad)
+                    error = f"{model}: wrong script for {names}"
+                    fix_note = (f"\nIMPORTANT: your previous answer used the wrong script for {names}. "
+                                f"Each language must be written in its own script as listed above.\n")
+                except Exception as e:
+                    error = f"{model}: {e}"
+                    break                            # API/parse error: try the next model
     except Exception as e:
         error = str(e)
 
+    if best:                                         # partly correct: show it, but don't cache it
+        english, translations, model = best
+        return {"glosses": list(glosses), "english": english, "translations": translations,
+                "source": model, "error": error}
     plain = " ".join(g.lstrip("#") for g in glosses).capitalize()
     return {"glosses": list(glosses), "english": plain, "translations": {},
             "source": "fallback", "error": error}
@@ -116,6 +175,7 @@ if __name__ == "__main__":
     print("Glosses :", gloss_text(out["glosses"]))
     print("English :", out["english"], f"   [{out['source']}]")
     for code, text in out["translations"].items():
-        print(f"{LANGUAGES[code]:>8}: {text}")
+        mark = "" if script_ok(code, text) else "   <-- missing / wrong script"
+        print(f"{LANGUAGES[code]:>8}: {text}{mark}")
     if out["error"]:
-        print("Error   :", out["error"])
+        print("Note    :", out["error"])

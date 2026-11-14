@@ -34,7 +34,7 @@ from config import (BASE_DIR, CAMERA_INDEX, CLIP_SECONDS, GROUPS, LANGUAGES, MAX
                     NONE_LABEL, PREDICT_EVERY, group_paths)
 import features
 from features import frame_features, hand_slots, make_hands, make_pose, model_frame_dim, sequence_to_vector
-from gemini_sentence import gloss_text, make_sentence
+from gemini_sentence import gloss_text, make_sentence, script_ok
 
 HOLD_SECONDS = 0.6      # a shown sign stays at least this long, so you can react
 RECENT_COUNT = 3        # recent signs offered for quick locking
@@ -239,6 +239,9 @@ class Engine:
     def _check_pending(self):
         if self.pending is not None and self.pending.done():
             self.result, self.pending = self.pending.result(), None
+            # last line of defence: never show or speak a translation in the wrong script
+            tr = self.result.get("translations") or {}
+            self.result["translations"] = {c: (t if script_ok(c, t) else "") for c, t in tr.items()}
             self.history.insert(0, self.result)
             del self.history[12:]
             ok = self.result["source"] != "fallback"
@@ -450,6 +453,9 @@ def tts():
     lang = request.args.get("lang", "kn")
     if not text or (lang not in LANGUAGES and lang != "en"):
         abort(400)
+    if lang != "en" and not script_ok(lang, text):
+        # e.g. Tamil letters sent to the Kannada voice: it would only make strange sounds
+        return jsonify({"error": "text is not in the script of this language"}), 422
     os.makedirs(TTS_DIR, exist_ok=True)
     path = os.path.join(TTS_DIR, hashlib.sha1(f"{lang}|{text}".encode("utf-8")).hexdigest() + ".mp3")
     if not os.path.exists(path):
