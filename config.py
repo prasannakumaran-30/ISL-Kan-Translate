@@ -23,6 +23,7 @@ WORD_SIGNS = [
     # core everyday words (most frequent in daily conversation)
     "NEED", "KNOW", "UNDERSTAND", "FINISH", "STOP", "WAIT", "WORK", "SLEEP",
     "SORRY", "GOOD", "BAD", "MORE", "NOW", "TOILET", "SICK",
+    "WHY", "OKAY", "TAKE", "KEEP",
 ]
 LETTERS = [chr(c) for c in range(ord("A"), ord("Z") + 1)]
 DIGITS = [str(d) for d in range(10)]
