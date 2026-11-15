@@ -20,6 +20,9 @@ WORD_SIGNS = [
     "HELP", "PLEASE", "THANK", "NO", "YES", "GO", "HOME",
     # new keywords for everyday sentences
     "WE", "MY", "NAME", "WHAT", "WHERE", "LIKE", "COME", "DRINK", "TODAY", "TOMORROW",
+    # core everyday words (most frequent in daily conversation)
+    "NEED", "KNOW", "UNDERSTAND", "FINISH", "STOP", "WAIT", "WORK", "SLEEP",
+    "SORRY", "GOOD", "BAD", "MORE", "NOW", "TOILET", "SICK",
 ]
 LETTERS = [chr(c) for c in range(ord("A"), ord("Z") + 1)]
 DIGITS = [str(d) for d in range(10)]
