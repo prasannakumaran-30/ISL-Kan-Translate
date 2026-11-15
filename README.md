@@ -30,7 +30,8 @@ The full dashboard (per-sign scores, confusion matrix, what the model looks at) 
 
 ## Features
 
-- Two models: everyday **words**, and **fingerspelling** (A–Z, 0–9) for names and places
+- Two models: everyday **words**, and **fingerspelling** (A–Z, 0–9) for names and places, with
+  separate Letters and Numbers modes so look-alike signs (O/0, W/6, V/2) never get mixed up
 - Three ways to add a sign: keyboard, hold-to-add, or **hands-free gestures**
   (👍 add · 👎 undo · 👍👍 make sentence)
 - Sentences in **Kannada**, Hindi, Tamil, Telugu and French, with a script check so
@@ -89,6 +90,11 @@ python evaluate.py words                  # update the results dashboard
 ```
 
 Use `spell` instead of `words` for letters and numbers. The vocabulary is in `config.py`.
+
+**Adding another signer** (so the model works for more people): the new person records with their
+name, e.g. `python record_clips.py words all --signer ketan`. Their clips are saved next to the
+existing ones without overwriting anything. Then re-run extract, train and evaluate; the dashboard
+shows how well the model works for a person it has never seen.
 
 ## Project structure
 

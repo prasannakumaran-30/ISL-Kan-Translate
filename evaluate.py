@@ -60,6 +60,10 @@ def evaluate(group):
         print(f"[skip] {group}: {paths['x']} not found. Run: python extract_keypoints.py {group}")
         return None
     X, y = np.load(paths["x"]), np.load(paths["y"]).astype(str)
+    who = (np.load(paths["signers"]).astype(str) if os.path.exists(paths.get("signers", ""))
+           else np.array(["signer1"] * len(y)))
+    if len(who) != len(y):                             # features re-extracted without signer names
+        who = np.array(["signer1"] * len(y))
     classes, counts = np.unique(y, return_counts=True)
     if counts.min() < 2:
         print(f"[skip] {group}: every sign needs at least 2 clips")
@@ -108,6 +112,18 @@ def evaluate(group):
         folds.append(round(float(used[-1]), 4))
     print(f"{k}-fold CV {np.mean(folds):.3f} +/- {np.std(folds):.3f}")
     mirror = {"augment_used": MIRROR_AUGMENT, **{key: round(float(np.mean(v)), 4) for key, v in acc_mirror.items()}}
+
+    # 2d) new signers: train on everyone except one person, test on that person
+    names, per = sorted(set(who)), {}
+    signers = {"counts": {n: int((who == n).sum()) for n in names}, "unseen": None, "unseen_mean": None}
+    if len(names) >= 2:
+        for n in names:
+            test = who == n
+            m = new_model().fit(*augment(X[~test], y[~test]))
+            per[n] = round(float(accuracy_score(y[test], m.predict(X[test]))), 4)
+        signers["unseen"] = per
+        signers["unseen_mean"] = round(float(np.mean(list(per.values()))), 4)
+        print("new signer (never seen in training): " + ", ".join(f"{n} {a:.3f}" for n, a in per.items()))
     print(f"other hand (mirrored) signing: {mirror['left_plain']:.3f} without mirrored training data, "
           f"{mirror['left_aug']:.3f} with it  (same hand: {mirror['right_plain']:.3f} -> {mirror['right_aug']:.3f})")
 
@@ -165,6 +181,7 @@ def evaluate(group):
         "cv": {"folds": folds, "mean": round(float(np.mean(folds)), 4), "std": round(float(np.std(folds)), 4)},
         "ablation": ablation,
         "mirror": mirror,
+        "signers": signers,
         "per_class": per_class,
         "labels": order,
         "confusion": cm.tolist(),

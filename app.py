@@ -30,8 +30,8 @@ import mediapipe as mp
 import numpy as np
 from flask import Flask, Response, abort, jsonify, request, send_file, send_from_directory
 
-from config import (BASE_DIR, CAMERA_INDEX, CLIP_SECONDS, GROUPS, LANGUAGES, MAX_GLOSSES,
-                    NONE_LABEL, PREDICT_EVERY, group_paths)
+from config import (BASE_DIR, CAMERA_INDEX, CLIP_SECONDS, DIGITS, GROUPS, LANGUAGES, LETTERS,
+                    MAX_GLOSSES, NONE_LABEL, PREDICT_EVERY, group_paths)
 import features
 from features import frame_features, hand_slots, make_hands, make_pose, model_frame_dim, sequence_to_vector
 from gemini_sentence import gloss_text, make_sentence, script_ok
@@ -41,7 +41,12 @@ RECENT_COUNT = 3        # recent signs offered for quick locking
 DWELL_SECONDS = 1.2     # "Hold to add": keep a sign this long and it is added
 GESTURE_SECONDS = 0.8   # a thumb gesture must be held this long to count
 ENTRY_MODES = ["keys", "auto", "gesture"]
-MODE_NAME = {"words": "Words", "spell": "Letters & numbers"}
+# What the signer picks on the page -> (model group, signs allowed). Letters and numbers
+# share one model, but each mode only allows its own signs, so O/0, W/6 and V/2 can't mix up.
+UI_MODES = {"words": ("words", None),
+            "letters": ("spell", set(LETTERS)),
+            "numbers": ("spell", set(DIGITS))}
+MODE_NAME = {"words": "Words", "letters": "Letters", "numbers": "Numbers"}
 TTS_DIR = os.path.join(BASE_DIR, "tts_cache")
 
 mp_hands = mp.solutions.hands
@@ -98,7 +103,7 @@ class Engine:
 
     def __init__(self, camera, use_face=True, camera_on=False):
         self.models = {g: load_model(g) for g in GROUPS}
-        self.modes = [g for g in GROUPS if self.models[g]]
+        self.modes = [m for m, (g, _) in UI_MODES.items() if self.models.get(g)]
         if not self.modes:
             raise SystemExit("No trained model. Run: python extract_keypoints.py words  then  python train.py words")
         self.camera, self.use_face = camera, use_face
@@ -176,7 +181,7 @@ class Engine:
                                       "pts": [[round(l.x, 4), round(l.y, 4), round(l.z, 4)] for l in lms.landmark]})
             with self.lock:
                 self.window.append((now, vec, found))
-                while now - self.window[0][0] > CLIP_SECONDS[self.mode]:
+                while now - self.window[0][0] > CLIP_SECONDS[self.group]:
                     self.window.popleft()
                 self.hand_found = found
                 self.face_ok = face_pts is not None
@@ -192,12 +197,22 @@ class Engine:
             if ok:
                 self.jpeg = buf.tobytes()
 
+    @property
+    def group(self):
+        """Which trained model the current mode uses: "words" or "spell"."""
+        return UI_MODES[self.mode][0]
+
     # ------------------------------------------------------------ recognition
     def _predict(self, now):
-        model, labels = self.models[self.mode]
+        model, labels = self.models[self.group]
         if any(f for _, _, f in self.window):
             x = sequence_to_vector([v for _, v, _ in self.window], model_frame_dim(model)).reshape(1, -1)
-            pred = labels[int(np.argmax(model.predict_proba(x)[0]))]
+            proba = model.predict_proba(x)[0]
+            allowed = UI_MODES[self.mode][1]
+            if allowed is not None:                  # letters only / numbers only
+                proba = np.array([p if (lb in allowed or lb == NONE_LABEL) else 0.0
+                                  for p, lb in zip(proba, labels)])
+            pred = labels[int(np.argmax(proba))]
         else:
             pred = NONE_LABEL
         pred = None if pred == NONE_LABEL else pred
@@ -258,7 +273,7 @@ class Engine:
         if not sign:
             self.status = "Nothing to add yet. Hold the sign until it shows."
             return
-        if self.mode == "spell":
+        if self.group == "spell":
             self.spelling += sign
             self.status = f"Added {sign}."
         elif len(self.glosses) < MAX_GLOSSES:
@@ -318,7 +333,8 @@ class Engine:
                 if len(self.modes) < 2:
                     self.status = "The letters & numbers model is not trained yet."
                 elif target != self.mode:
-                    self._commit_spelling()
+                    if UI_MODES[target][0] != self.group:
+                        self._commit_spelling()      # letters <-> numbers keeps the same word going
                     self.mode = target
                     self.window.clear(); self.recent.clear()
                     self.shown, self.locked, self.auto_block = None, None, None
@@ -352,7 +368,7 @@ class Engine:
             if self.entry == "auto" and self.shown and self.shown != self.auto_block:
                 prog = min(1.0, (now - self.shown_since) / DWELL_SECONDS)
             return {
-                "mode": self.mode, "modes": self.modes, "mode_names": MODE_NAME, "entry": self.entry,
+                "mode": self.mode, "group": self.group, "modes": self.modes, "mode_names": MODE_NAME, "entry": self.entry,
                 "seeing": self.shown, "locked": self.locked, "recent": self.recent, "hold": round(prog, 2),
                 "glosses": [{"text": g.lstrip("#"), "spelled": g.startswith("#")} for g in self.glosses],
                 "spelling": self.spelling, "status": self.status, "pending": self.pending is not None,

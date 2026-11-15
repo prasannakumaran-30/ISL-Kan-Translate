@@ -256,12 +256,18 @@ function render(){
       <div class="mir" id="mir"></div>
     </section>`:""}
 
+    ${R.signers?`<section class="card c12">
+      <h2>New signers</h2>
+      ${R.signers.unseen?`<p class="sub">Each person is left out of training and then tested, so the model has never seen them sign. This is how well it should work for a new user.</p><div class="mir" id="sig"></div>`
+        :`<p class="sub">All clips so far are from one signer (${Object.values(R.signers.counts)[0]} clips). Record a second person with <code style="display:inline;padding:2px 6px;margin:0">record_clips.py ... --signer NAME</code> to test the model on someone it has never seen.</p>`}
+    </section>`:""}
+
     <section class="card c12">
       <details><summary>All numbers as a table</summary><div id="table" style="margin-top:14px;overflow:auto"></div></details>
     </section>
   </div>
   <p class="foot">Numbers come from <code style="display:inline;padding:2px 6px;margin:0">evaluate.py</code> on clips recorded by the team. Hold-out uses the same 80/20 split as train.py. Run <code style="display:inline;padding:2px 6px;margin:0">python evaluate.py</code> again after recording new clips to update this page.</p>`;
-  drawMirror(R); drawBars(R); drawCM(R); drawMix(R); drawHands(R); drawFrames(R); drawFolds(R); drawThr(R); drawTable(R);
+  drawMirror(R); drawSigners(R); drawBars(R); drawCM(R); drawMix(R); drawHands(R); drawFrames(R); drawFolds(R); drawThr(R); drawTable(R);
 }
 
 function drawMirror(R){
@@ -270,6 +276,14 @@ function drawMirror(R){
   el.innerHTML=rows.map(([n,a,b])=>`<div class="mrow"><span class="mn">${n}</span><div class="mbars">
     <div class="mb" data-t="${esc(n)}: trained on recorded clips only" data-v="${a}"><span class="t"><i style="width:${a*100}%;background:#2F9DB3"></i></span><b>${pct(a)}</b></div>
     <div class="mb" data-t="${esc(n)}: trained with mirror images" data-v="${b}"><span class="t"><i style="width:${b*100}%;background:#C5861F"></i></span><b>${pct(b)}</b></div></div></div>`).join("");
+  el.querySelectorAll(".mb").forEach(m=>hover(m,()=>`<b>${m.dataset.t}</b>${pct(+m.dataset.v)} correct`));
+}
+
+function drawSigners(R){
+  const G=R.signers, el=$("#sig"); if(!G||!G.unseen||!el) return;
+  el.innerHTML=Object.entries(G.unseen).map(([n,a])=>`<div class="mrow"><span class="mn">${esc(n)} <span style="color:var(--soft);font-weight:400">· ${G.counts[n]} clips</span></span><div class="mbars">
+    <div class="mb" data-t="${esc(n)}, never seen in training" data-v="${a}"><span class="t"><i style="width:${a*100}%;background:#E9A93A"></i></span><b>${pct(a)}</b></div></div></div>`).join("")
+    +`<p class="sub" style="margin:12px 0 0">Average for a new signer: <b style="color:var(--ivory)">${pct(G.unseen_mean)}</b>, compared with ${pct(R.cv.mean)} when the signer's own clips are in training.</p>`;
   el.querySelectorAll(".mb").forEach(m=>hover(m,()=>`<b>${m.dataset.t}</b>${pct(+m.dataset.v)} correct`));
 }
 

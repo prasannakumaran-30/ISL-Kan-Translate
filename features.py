@@ -43,8 +43,13 @@ def open_camera(index):
 
 
 def make_hands():
-    """MediaPipe Hands in video mode, up to 2 hands (ISL letters are mostly two-handed)."""
-    return mp_hands.Hands(static_image_mode=False, max_num_hands=2,
+    """
+    MediaPipe Hands in video mode. It is asked for up to 4 hands although a signer has 2:
+    MediaPipe sometimes tracks the same hand twice, and with a limit of 2 that "ghost"
+    copy uses up the second place, so the real other hand is not found for a while.
+    hand_slots() removes the ghost copies and keeps at most one left and one right hand.
+    """
+    return mp_hands.Hands(static_image_mode=False, max_num_hands=4,
                           min_detection_confidence=0.5, min_tracking_confidence=0.5)
 
 
@@ -94,22 +99,46 @@ def palm_place(hand_landmarks, body, aspect):
     return (centre - nose) / width
 
 
+def _same_hand(a, b):
+    """
+    True if two detections are the same hand found twice: their 21 points lie almost on
+    top of each other. Two real hands, even touching or overlapping, have their wrists
+    and fingers in different places, so they are never merged.
+    """
+    pa = np.array([[p.x, p.y] for p in a.landmark]); pb = np.array([[p.x, p.y] for p in b.landmark])
+    size = max(np.linalg.norm(pa[0] - pa[9]), np.linalg.norm(pb[0] - pb[9]), 1e-6)   # wrist to middle knuckle
+    return float(np.mean(np.linalg.norm(pa - pb, axis=1))) / size < DUPLICATE_DISTANCE
+
+
+DUPLICATE_DISTANCE = 0.25       # mean point distance, in hand sizes, below which two detections are one hand
+
+
 def hand_slots(results):
     """
     MediaPipe hand results -> {"Left": landmarks or None, "Right": landmarks or None}.
-    MediaPipe sometimes gives both hands the same label; the second one then takes the
-    free slot, so two visible hands are never collapsed into one.
+    1. Ghost copies (the same hand detected twice, points on top of each other) are
+       merged: the more confident one is kept.
+    2. At most one hand per side. If MediaPipe gives both hands the same label, the hand
+       further to the left in the image gets "Left" (MediaPipe's label for that hand on
+       an un-mirrored webcam image), the other "Right".
     """
     slots = {"Left": None, "Right": None}
-    if results.multi_hand_landmarks:
-        for lms, handed in zip(results.multi_hand_landmarks, results.multi_handedness):
-            label = handed.classification[0].label          # "Left" or "Right"
-            if slots[label] is None:
-                slots[label] = lms
-            else:
-                other = "Right" if label == "Left" else "Left"
-                if slots[other] is None:
-                    slots[other] = lms
+    if not results.multi_hand_landmarks:
+        return slots
+    found = sorted(((getattr(h.classification[0], "score", 1.0), h.classification[0].label, lms)
+                    for lms, h in zip(results.multi_hand_landmarks, results.multi_handedness)),
+                   key=lambda t: -t[0])
+    kept = []
+    for score, label, lms in found:
+        if not any(_same_hand(lms, k[2]) for k in kept):
+            kept.append((score, label, lms))
+    kept = kept[:2]
+    if len(kept) == 2 and kept[0][1] == kept[1][1]:
+        a, b = sorted(kept, key=lambda t: t[2].landmark[0].x)
+        slots["Left"], slots["Right"] = a[2], b[2]
+    else:
+        for _, label, lms in kept:
+            slots[label] = lms
     return slots
 
 

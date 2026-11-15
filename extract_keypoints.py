@@ -13,6 +13,7 @@ import cv2
 import numpy as np
 
 from config import DATA_DIR, GROUPS, NONE_LABEL, group_paths
+from record_clips import signer_of
 from features import SHAPE_DIM, USE_BODY, frame_features, make_hands, make_pose, sequence_to_vector
 
 
@@ -46,7 +47,7 @@ def main():
     group = sys.argv[1]
     paths = group_paths(group)
 
-    X, y = [], []
+    X, y, who = [], [], []
     total_hand, total_body = 0, 0
     for label in GROUPS[group]:
         files = sorted(glob.glob(os.path.join(DATA_DIR, group, label, "*.mp4")))
@@ -70,6 +71,7 @@ def main():
                 continue
             X.append(sequence_to_vector(vectors))
             y.append(label)
+            who.append(signer_of(path))
         print(f"{label:>9}: {len(files)} clips")
 
     if not X:
@@ -78,8 +80,10 @@ def main():
     X, y = np.stack(X), np.array(y)
     np.save(paths["x"], X)
     np.save(paths["y"], y)
+    np.save(paths["signers"], np.array(who))
     print(f"\nSaved {paths['x']} {X.shape}")
     print(dict(sorted(Counter(y).items())))
+    print("Clips per signer:", dict(sorted(Counter(who).items())))
     if USE_BODY:
         share = total_body / total_hand if total_hand else 0.0
         print(f"Hand position relative to the body found in {share:.0%} of frames with hands.")

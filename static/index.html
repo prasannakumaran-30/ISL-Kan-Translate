@@ -166,7 +166,8 @@ footer{max-width:1520px;margin:0 auto;padding:0 28px 26px;font-size:13px;color:#
   </div>
   <div class="seg" id="modeSeg" role="group" aria-label="Sign set">
     <button data-mode="words">Words</button>
-    <button data-mode="spell">Letters &amp; numbers</button>
+    <button data-mode="letters">Letters</button>
+    <button data-mode="numbers">Numbers</button>
   </div>
   <div class="health">
     <span id="hCam"><i></i>Camera</span><span id="hFace"><i></i>Face</span><span id="hAi"><i></i>Gemini</span>
@@ -462,7 +463,7 @@ function render(){
     prev.tokens = tk;
   }
   $("btnEnd").disabled = S.pending || (!S.glosses.length && !S.spelling);
-  $("btnSpace").hidden = S.mode !== "spell";
+  $("btnSpace").hidden = S.group !== "spell";
   $("status").textContent = S.status;
   renderTalk();
 }
