@@ -9,18 +9,18 @@ Kannada (plus Hindi, Tamil, Telugu and French) and reads it aloud.
 I  WANT  DRINK  WATER   →   "I want to drink water."   →   ನನಗೆ ನೀರು ಕುಡಿಯಬೇಕು
 ```
 
-**Pipeline:** webcam → MediaPipe Hands (2 × 21 landmarks) → 84 numbers per frame, 30 frames
+**Pipeline:** webcam → MediaPipe Hands (2 × 21 landmarks) → 88 numbers per frame, 30 frames
 per sign → Random Forest (words, or letters & numbers) → signer confirms → Gemini builds the
 sentence and translates it → Kannada text + speech.
 
 ## Results
 
-Measured with `evaluate.py` on clips recorded by the team (single signer), 5-fold cross-validation:
+Measured with `evaluate.py` on clips recorded by the team (two signers), 5-fold cross-validation:
 
 | Model | Signs | Accuracy | Signed with the other hand* |
 |---|---|---|---|
-| Words | 23 words + none | 97.3% | 96.9% |
-| Letters & numbers | A–Z, 0–9 + none | 94.3% | 94.0% |
+| Words | 42 words + none | 95.6% | 95.8% |
+| Letters & numbers | A–Z, 0–9 + none | 92.5% | 92.2% |
 
 \* Simulated by mirroring the test clips. The models are trained on every clip plus its mirror
 image, so signers who use the other dominant hand are recognised too.
@@ -109,7 +109,7 @@ python -m pytest tests
 |---|---|
 | `app.py` | Flask server: camera loop, recognition, gestures, speech, all web pages |
 | `config.py` | Vocabulary, recording and model settings |
-| `features.py` | MediaPipe landmarks → normalised 84-number frame vectors |
+| `features.py` | MediaPipe landmarks → normalised 88-number frame vectors |
 | `record_clips.py` | Webcam clip recorder with countdown |
 | `extract_keypoints.py` | Recorded clips → training features |
 | `train.py` | Trains the Random Forest models |
