@@ -1,6 +1,6 @@
 {
  "group": "spell",
- "created": "2026-11-15T17:00:31",
+ "created": "2026-11-16T14:20:01",
  "computer": "Windows 10",
  "dataset": {
   "clips": 387,
@@ -16,8 +16,8 @@
  "model": {
   "type": "Random Forest",
   "trees": 200,
-  "train_seconds": 1.46,
-  "ms_per_prediction": 13.94
+  "train_seconds": 1.4,
+  "ms_per_prediction": 28.27
  },
  "holdout": {
   "accuracy": 0.8846,
