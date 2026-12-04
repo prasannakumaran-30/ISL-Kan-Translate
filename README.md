@@ -96,6 +96,13 @@ name, e.g. `python record_clips.py words all --signer ketan`. Their clips are sa
 existing ones without overwriting anything. Then re-run extract, train and evaluate; the dashboard
 shows how well the model works for a person it has never seen.
 
+## Tests
+
+```powershell
+pip install pytest
+python -m pytest tests
+```
+
 ## Project structure
 
 | File | Purpose |
@@ -118,6 +125,9 @@ Department of Artificial Intelligence & Data Science, RNS Institute of Technolog
 
 ## Limitations
 
-Trained on one signer in one environment, so accuracy for new signers is expected to be lower.
+Training and test clips were split at random and share signers and recording sessions, so accuracy
+for new sessions or signers is expected to be lower.
+
+Two signers recorded mostly different signs, so accuracy on a new signer has not been properly measured.
 Signs are entered one at a time (no continuous sentence recognition yet), hands only (no facial
 grammar), and new sentences need an internet connection for Gemini.
