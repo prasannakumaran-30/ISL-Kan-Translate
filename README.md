@@ -2,6 +2,10 @@
 
 Real-time **Indian Sign Language → Kannada** translation on an ordinary laptop webcam.
 
+<a href="docs/media/demo.mp4"><img src="docs/media/demo.gif" alt="ISL-Kan Translate: a hand skeleton signs DRINK, the words I WANT DRINK WATER become a sentence, and it is read out in Kannada" width="800"></a>
+
+*20-second tour. [Full video with sound](docs/media/demo.mp4).*
+
 Sign a few words, confirm each one, and the app builds a grammatical sentence, shows it in
 Kannada (plus Hindi, Tamil, Telugu and French) and reads it aloud.
 
