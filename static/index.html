@@ -106,8 +106,6 @@ main{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(340px,1fr);gap:2
 .now .lock-tag{display:none;background:var(--kumkum);color:var(--ivory);font-weight:700;font-size:13px;border-radius:8px;padding:3px 9px}
 .now.locked .word{color:var(--ivory)}
 .now.locked .lock-tag{display:inline-block}
-.holdbar{height:6px;border-radius:3px;background:rgba(244,236,220,.08);margin:10px 0 14px;overflow:hidden}
-.holdbar i{display:block;height:100%;width:0;background:var(--turmeric);transition:width .15s linear}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .btn{border:1px solid var(--glass-line);background:rgba(0,0,0,.28);border-radius:100px;padding:10px 16px;font-weight:700;cursor:pointer;display:inline-flex;gap:8px;align-items:center;transition:background .2s,border-color .2s}
 .btn kbd{font:700 11px var(--ui);color:var(--peacock-soft);border:1px solid rgba(255,255,255,.2);border-radius:5px;padding:0 5px}
@@ -150,6 +148,8 @@ main{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(340px,1fr);gap:2
 .entry.writing .tr{animation:write 1.1s cubic-bezier(.4,0,.2,1) both}
 @keyframes write{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
 .entry .speak{grid-column:2;grid-row:2/4;align-self:center}
+.entry .acts{grid-column:2;grid-row:2/4;align-self:center;display:flex;gap:8px}
+.entry .acts .speak{grid-column:auto;grid-row:auto}
 .entry.older .en{font-size:16px;color:var(--peacock-soft)}
 .entry.older .tr{font-size:24px}
 .entry .err{grid-column:1/-1;color:#F09AA5;font-size:13px}
@@ -173,7 +173,6 @@ footer{max-width:1520px;margin:0 auto;padding:0 28px 26px;font-size:13px;color:r
   <a class="mark" href="/" title="Back to the overview"><b>ISL-Kan</b><span>ಸಂಜ್ಞೆ → ಕನ್ನಡ</span></a>
   <div class="seg" id="entrySeg" role="group" aria-label="How signs are added">
     <button data-entry="keys">Keyboard</button>
-    <button data-entry="auto">Hold to add</button>
     <button data-entry="gesture">Gestures</button>
   </div>
   <div class="seg" id="modeSeg" role="group" aria-label="Sign set">
@@ -223,7 +222,6 @@ footer{max-width:1520px;margin:0 auto;padding:0 28px 26px;font-size:13px;color:r
     <div class="panel">
       <h2>Now signing</h2>
       <div class="now" id="now"><div class="word idle" id="nowWord">–</div><span class="lock-tag">Locked</span></div>
-      <div class="holdbar" id="holdbar" hidden><i id="holdfill"></i></div>
       <div class="row">
         <button class="btn lockb" id="btnLock" aria-pressed="false">Lock <kbd>L</kbd></button>
         <button class="btn add" id="btnAdd">Add sign <kbd>Enter</kbd></button>
@@ -454,8 +452,6 @@ function render(){
   $("btnLock").setAttribute("aria-pressed", !!S.locked);
   $("btnLock").firstChild.textContent = S.locked ? "Unlock " : "Lock ";
   $("btnAdd").disabled = S.entry === "keys" ? !S.locked : !(S.locked || S.seeing);
-  $("holdbar").hidden = S.entry !== "auto";
-  $("holdfill").style.width = Math.round((S.hold || 0) * 100) + "%";
   const rk = JSON.stringify(S.recent);
   if (rk !== prev.recent){
     prev.recent = rk;
@@ -503,7 +499,7 @@ function renderTalk(){
       <div class="signed">Signed: ${esc(glossLine(h.glosses))}</div>
       <div class="en">${esc(h.english)}</div>
       <div class="tr" lang="${lang}">${esc(tr) || '<span class="placeholder" style="font:400 15px var(--ui)">No translation for this language.</span>'}</div>
-      <button class="btn speak" data-i="${i}">Speak</button>
+      ${i === 0 ? `<div class="acts"><button class="btn retry" title="Ask Gemini again for this sentence"${S.pending ? " disabled" : ""}>Retry</button><button class="btn speak" data-i="${i}">Speak</button></div>` : `<button class="btn speak" data-i="${i}">Speak</button>`}
       ${h.error && h.source === "fallback" ? `<div class="err">${esc("Gemini error: " + h.error.slice(0, 180))}</div>` : ""}
     </article>`;
   }).join("");
@@ -533,7 +529,10 @@ $("entrySeg").onclick = e => { const b = e.target.closest("button"); if (b) act(
 $("modeSeg").onclick = e => { const b = e.target.closest("button"); if (b && !b.disabled) act("mode", b.dataset.mode); };
 $("recent").onclick = e => { const b = e.target.closest("button"); if (b) act("lock_recent", +b.dataset.i); };
 $("langs").onclick = e => { const b = e.target.closest("button"); if (b){ lang = b.dataset.lang; langButtons(); prev.hist = ""; renderTalk(); } };
-$("entries").onclick = e => { const b = e.target.closest(".speak"); if (b) speak(+b.dataset.i); };
+$("entries").onclick = e => {
+  if (e.target.closest(".retry")) { act("retry"); return; }
+  const b = e.target.closest(".speak"); if (b) speak(+b.dataset.i);
+};
 document.querySelector(".views").onclick = e => {
   const b = e.target.closest("button"); if (!b) return;
   document.querySelectorAll(".views button").forEach(x => x.setAttribute("aria-pressed", x === b));

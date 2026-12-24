@@ -59,7 +59,7 @@ MAX_GLOSSES = 12           # safety limit on one sentence
 #                      Linux/Mac   export GEMINI_API_KEY="your-key"
 # Models are tried in order; the second is a fallback if the first fails.
 # ---------------------------------------------------------------------------
-GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.6-flash"]
+GEMINI_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen"]
 LANGUAGES = {"kn": "Kannada", "hi": "Hindi", "ta": "Tamil", "te": "Telugu", "fr": "French"}
 DEFAULT_LANGUAGE = "kn"
 

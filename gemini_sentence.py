@@ -119,11 +119,12 @@ def _save_cache(cache):
         json.dump(cache, f, ensure_ascii=False, indent=2)
 
 
-def make_sentence(glosses):
+def make_sentence(glosses, use_cache=True):
+    # use_cache=False is the Retry button: skip the saved answer and let Gemini vary its wording
     """Returns {glosses, english, translations, source, error}. Never raises."""
     key = " ".join(glosses)
     cache = _load_cache()
-    hit = cache.get(key)
+    hit = cache.get(key) if use_cache else None
     if hit and all(script_ok(c, hit["translations"].get(c, "")) for c in LANGUAGES):
         return {**hit, "glosses": list(glosses), "source": "cache", "error": None}
 
@@ -139,7 +140,7 @@ def make_sentence(glosses):
                         model=model,
                         contents=build_prompt(glosses, fix_note),
                         config=types.GenerateContentConfig(
-                            temperature=0, response_mime_type="application/json"),
+                            temperature=0 if use_cache else 0.7, response_mime_type="application/json"),
                     )
                     english, translations = _parse(resp.text)
                     bad = [c for c in LANGUAGES if not script_ok(c, translations[c])]

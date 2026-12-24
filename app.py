@@ -2,8 +2,7 @@
 app.py - ISL-Kan Translate v2: web app for sign -> sentence -> Kannada.
 
 New in v2
-  * Three ways to add a sign:  Keyboard (L lock, Enter add)
-                               Hold to add (keep a sign ~1.2 s and it adds itself)
+  * Two ways to add a sign:    Keyboard (L lock, Enter add)
                                Gestures   (thumbs-up = add, thumbs-down = undo,
                                            both thumbs-up = make sentence)
     The thumb gestures are detected from finger geometry, so they work for anyone.
@@ -38,9 +37,8 @@ from gemini_sentence import gloss_text, make_sentence, script_ok
 
 HOLD_SECONDS = 0.6      # a shown sign stays at least this long, so you can react
 RECENT_COUNT = 3        # recent signs offered for quick locking
-DWELL_SECONDS = 1.2     # "Hold to add": keep a sign this long and it is added
 GESTURE_SECONDS = 0.8   # a thumb gesture must be held this long to count
-ENTRY_MODES = ["keys", "auto", "gesture"]
+ENTRY_MODES = ["keys", "gesture"]
 # What the signer picks on the page -> (model group, signs allowed). Letters and numbers
 # share one model, but each mode only allows its own signs, so O/0, W/6 and V/2 can't mix up.
 UI_MODES = {"words": ("words", None),
@@ -117,7 +115,7 @@ class Engine:
         self.recent, self.locked = [], None
         self.glosses, self.spelling = [], ""
         self.pending, self.result, self.history = None, None, []
-        self.auto_block = None                       # hold-to-add: sign already added, wait for a change
+        self.retrying = False                        # True while the latest sentence is being rebuilt
         self.g_cur, self.g_since, self.g_fired = None, 0.0, False
         self.flash = None                            # last action, shown briefly in the UI
         self.status = "Turn on the camera to start." if not camera_on else "Sign in front of the camera."
@@ -156,7 +154,7 @@ class Engine:
             with self.lock:                          # camera turned off: clear everything live
                 self.jpeg, self.hand_found, self.face_ok = None, False, False
                 self.window.clear()
-                self.shown, self.locked, self.auto_block, self.g_cur = None, None, None, None
+                self.shown, self.locked, self.g_cur = None, None, None
                 self.status = "Camera is off. Turn it on to continue."
             self.pose_json = json.dumps({"hands": [], "face": None, "gesture": None, "gp": 0, "off": True})
 
@@ -189,7 +187,6 @@ class Engine:
                 gesture = self._gestures([[p[:2] for p in h["pts"]] for h in hand_list], now)
                 if n % PREDICT_EVERY == 0 and not gesture:
                     self._predict(now)
-                self._auto_add(now)
                 g_prog = min(1.0, (now - self.g_since) / GESTURE_SECONDS) if self.g_cur and not self.g_fired else 0.0
             self.pose_json = json.dumps({"hands": hand_list, "face": face_pts,
                                          "gesture": gesture, "gp": round(g_prog, 2)})
@@ -218,19 +215,11 @@ class Engine:
         pred = None if pred == NONE_LABEL else pred
         if pred != self.shown and (self.shown is None or now - self.shown_since >= HOLD_SECONDS):
             self.shown, self.shown_since = pred, now
-            if pred != self.auto_block:
-                self.auto_block = None
             if pred:
                 if pred in self.recent:
                     self.recent.remove(pred)
                 self.recent.insert(0, pred)
                 del self.recent[RECENT_COUNT:]
-
-    def _auto_add(self, now):
-        if (self.entry == "auto" and self.shown and self.shown != self.auto_block
-                and now - self.shown_since >= DWELL_SECONDS):
-            self._add(self.shown)
-            self.auto_block = self.shown
 
     def _gestures(self, hand_pts, now):
         """Thumb gestures (gesture mode only). Returns the gesture currently visible, if any."""
@@ -257,7 +246,11 @@ class Engine:
             # last line of defence: never show or speak a translation in the wrong script
             tr = self.result.get("translations") or {}
             self.result["translations"] = {c: (t if script_ok(c, t) else "") for c, t in tr.items()}
-            self.history.insert(0, self.result)
+            if self.retrying and self.history:       # retry: replace the latest sentence
+                self.history[0] = self.result
+            else:
+                self.history.insert(0, self.result)
+            self.retrying = False
             del self.history[12:]
             ok = self.result["source"] != "fallback"
             self.status = "Sentence ready." if ok else "Gemini did not respond, so the signed words are shown instead."
@@ -337,7 +330,7 @@ class Engine:
                         self._commit_spelling()      # letters <-> numbers keeps the same word going
                     self.mode = target
                     self.window.clear(); self.recent.clear()
-                    self.shown, self.locked, self.auto_block = None, None, None
+                    self.shown, self.locked = None, None
                     self.status = f"{MODE_NAME[target]}."
             elif action == "camera":
                 self.camera_on = (arg == "on") if arg in ("on", "off") else not self.camera_on
@@ -346,12 +339,20 @@ class Engine:
             elif action == "entry":
                 if arg in ENTRY_MODES:
                     self.entry = arg
-                    self.locked, self.auto_block, self.g_cur = None, self.shown, None
+                    self.locked, self.g_cur = None, None
                     self.status = {"keys": "Keyboard: L to lock, Enter to add.",
-                                   "auto": "Hold a sign steady and it adds itself.",
                                    "gesture": "Thumbs-up adds, thumbs-down undoes, both thumbs-up makes the sentence."}[arg]
             elif action == "space":
                 self._commit_spelling(); self.status = "Word finished."
+            elif action == "retry":
+                if self.pending is not None:
+                    self.status = "Still building the previous sentence."
+                elif not self.history:
+                    self.status = "No sentence to retry yet."
+                else:
+                    self.pending = self.pool.submit(make_sentence, list(self.history[0]["glosses"]), False)
+                    self.retrying = True
+                    self.status = "Asking Gemini again…"
             elif action == "end":
                 self._end()
             elif action == "back":
@@ -363,13 +364,9 @@ class Engine:
 
     def state(self):
         with self.lock:
-            now = time.time()
-            prog = 0.0
-            if self.entry == "auto" and self.shown and self.shown != self.auto_block:
-                prog = min(1.0, (now - self.shown_since) / DWELL_SECONDS)
             return {
                 "mode": self.mode, "group": self.group, "modes": self.modes, "mode_names": MODE_NAME, "entry": self.entry,
-                "seeing": self.shown, "locked": self.locked, "recent": self.recent, "hold": round(prog, 2),
+                "seeing": self.shown, "locked": self.locked, "recent": self.recent,
                 "glosses": [{"text": g.lstrip("#"), "spelled": g.startswith("#")} for g in self.glosses],
                 "spelling": self.spelling, "status": self.status, "pending": self.pending is not None,
                 "result": self.result, "history": self.history[:8], "flash": self.flash,

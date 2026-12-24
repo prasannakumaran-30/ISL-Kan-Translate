@@ -36,7 +36,7 @@ The full dashboard (per-sign scores, confusion matrix, what the model looks at) 
 
 - Two models: everyday **words**, and **fingerspelling** (A–Z, 0–9) for names and places, with
   separate Letters and Numbers modes so look-alike signs (O/0, W/6, V/2) never get mixed up
-- Three ways to add a sign: keyboard, hold-to-add, or **hands-free gestures**
+- Two ways to add a sign: keyboard or **hands-free gestures**
   (👍 add · 👎 undo · 👍👍 make sentence)
 - Sentences in **Kannada**, Hindi, Tamil, Telugu and French, with a script check so
   Kannada never comes back in another script
